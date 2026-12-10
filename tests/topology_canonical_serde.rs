@@ -16,13 +16,13 @@
 //!    validation identically.
 
 use obzenflow_topology::{
-    BoundaryPortSpec, CompositePortRef, ContractInfo, DirectedEdge, EdgeTypingInfo,
+    BoundarySpec, CompositeBoundaryRef, ContractInfo, DirectedEdge, EdgeTypingInfo,
     EdgeTypingLabelSource, EdgeTypingRole, JoinMetadataInfo, MiddlewareAttachmentInfo,
     MiddlewareAttachmentKey, MiddlewareAuthoredSite, MiddlewareDetailsInfo, MiddlewareFamily,
     MiddlewareInfo, MiddlewareOperation, MiddlewareSettingInfo, MiddlewareSettingsInfo,
-    PortDirection, ResolvedSettingInfo, SettingProvenanceInfo, SettingSubject, SettingValueInfo,
-    StageInfo, StageStatus, StageSubgraphMembership, StageType, StageTypingInfo,
-    SubgraphInternalEdge, Topology, TopologyBuilder, TopologySubgraphInfo, TypeHintInfo,
+    ResolvedSettingInfo, SettingProvenanceInfo, SettingSubject, SettingValueInfo, StageInfo,
+    StageStatus, StageSubgraphMembership, StageType, StageTypingInfo, SubgraphInternalEdge,
+    Topology, TopologyBuilder, TopologySubgraphInfo, TypeHintInfo,
 };
 
 fn limiter_setting(value: f64, display: &str) -> MiddlewareSettingInfo {
@@ -203,8 +203,10 @@ fn topology_round_trips_with_full_annotations() {
                 edge.clone()
             };
             if edge.to == join_id {
-                annotated
-                    .with_composite_ports(vec![CompositePortRef::new("ai_map_reduce:digest", "in")])
+                annotated.with_crosses(vec![CompositeBoundaryRef::new(
+                    "ai_map_reduce:digest",
+                    "in",
+                )])
             } else {
                 annotated
             }
@@ -228,9 +230,8 @@ fn topology_round_trips_with_full_annotations() {
         vec![join_id],
         true,
     )
-    .with_boundary_ports(vec![BoundaryPortSpec::new(
+    .with_inputs(vec![BoundarySpec::new(
         "in",
-        PortDirection::Input,
         join_id,
         vec!["EnrichedOrder".to_string(), "Promotion".to_string()],
         true,

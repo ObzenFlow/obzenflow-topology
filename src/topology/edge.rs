@@ -3,7 +3,7 @@
 // https://obzenflow.dev
 
 use crate::stages::StageId;
-use crate::types::{CompositePortRef, ContractInfo, EdgeTypingInfo};
+use crate::types::{CompositeBoundaryRef, ContractInfo, EdgeTypingInfo};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
@@ -30,10 +30,10 @@ impl std::fmt::Display for EdgeKind {
 ///
 /// Structural fields (`from`, `to`, `kind`) drive validation and traversal.
 /// `backpressure`, `contracts`, and `typing` are optional product annotations
-/// populated during flow build. `composite_ports` is the reviewed structural
-/// exception: it names a validated graph cut consumed by runtime boundary
-/// classification (FLOWIP-128a B4). Generic edge identity and traversal still
-/// use only the physical triple.
+/// populated during flow build. `crosses` is the structural exception. It
+/// names the input or output of a composite at a validated graph cut, which
+/// runtime boundary classification reads. Edge identity and traversal use
+/// only the physical triple.
 ///
 /// Equality and hashing intentionally consider only the structural triple
 /// `(from, to, kind)`. Two edges with the same endpoints but different
@@ -58,13 +58,8 @@ pub struct DirectedEdge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing: Option<EdgeTypingInfo>,
 
-    /// Named composite ports crossed by this physical edge (FLOWIP-128a B3).
-    ///
-    /// The binding is excluded from physical-edge equality and hashing so it
-    /// cannot duplicate an edge. A vector is required because one
-    /// composite-to-composite edge crosses two independently named ports.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub composite_ports: Vec<CompositePortRef>,
+    pub crosses: Vec<CompositeBoundaryRef>,
 }
 
 impl DirectedEdge {
@@ -76,7 +71,7 @@ impl DirectedEdge {
             backpressure: None,
             contracts: None,
             typing: None,
-            composite_ports: Vec::new(),
+            crosses: Vec::new(),
         }
     }
 
@@ -90,8 +85,8 @@ impl DirectedEdge {
         self
     }
 
-    pub fn with_composite_ports(mut self, ports: Vec<CompositePortRef>) -> Self {
-        self.composite_ports = ports;
+    pub fn with_crosses(mut self, crosses: Vec<CompositeBoundaryRef>) -> Self {
+        self.crosses = crosses;
         self
     }
 }

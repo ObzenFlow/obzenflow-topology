@@ -41,7 +41,6 @@ pub struct StageInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub middleware: Option<MiddlewareInfo>,
 
-    /// External interfaces and the systems bound to them for this flow.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<ExternalPortInfo>,
 

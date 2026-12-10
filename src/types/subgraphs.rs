@@ -9,11 +9,11 @@
 //! optional `StageSubgraphMembership`; the topology carries an overall
 //! registry of `TopologySubgraphInfo` entries describing the shape.
 //!
-//! These types follow the `StageInfo` idiom: `#[non_exhaustive]` with a
-//! structural constructor, so additive annotation fields are non-breaking at
-//! both the serde layer (skip-when-absent) and the Rust layer (FLOWIP-128a
-//! D4/D9). Identity strings (`role`, port names, edge lane strings, `kind`)
-//! are durable identifiers; renaming one is a breaking change.
+//! These types are `#[non_exhaustive]` and have structural constructors, as
+//! `StageInfo` has. So a new optional field does not break the serde form or
+//! the Rust API. Identity strings (`role`, the names of inputs and outputs,
+//! edge lane strings, `kind`) are durable identifiers. A new name for one
+//! breaks compatibility.
 
 use crate::stages::StageId;
 use serde::{Deserialize, Serialize};
@@ -96,14 +96,15 @@ pub struct TopologySubgraphInfo {
         skip_serializing_if = "is_schema_version_one"
     )]
     pub schema_version: u32,
-    /// Declared boundary ports (FLOWIP-128a D1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub boundary_ports: Vec<BoundaryPortSpec>,
+    pub inputs: Vec<BoundarySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<BoundarySpec>,
 }
 
 impl TopologySubgraphInfo {
-    /// Construct with annotations unset (schema version 1, no ports, no
-    /// kind extension).
+    /// `TopologySubgraphInfo::new` builds an entry with schema version 1 and
+    /// no inputs or outputs.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         subgraph_id: impl Into<String>,
@@ -128,7 +129,8 @@ impl TopologySubgraphInfo {
             parent_subgraph_id: None,
             collapsible,
             schema_version: 1,
-            boundary_ports: Vec::new(),
+            inputs: Vec::new(),
+            outputs: Vec::new(),
         }
     }
 
@@ -137,8 +139,13 @@ impl TopologySubgraphInfo {
         self
     }
 
-    pub fn with_boundary_ports(mut self, ports: Vec<BoundaryPortSpec>) -> Self {
-        self.boundary_ports = ports;
+    pub fn with_inputs(mut self, inputs: Vec<BoundarySpec>) -> Self {
+        self.inputs = inputs;
+        self
+    }
+
+    pub fn with_outputs(mut self, outputs: Vec<BoundarySpec>) -> Self {
+        self.outputs = outputs;
         self
     }
 }
@@ -166,62 +173,50 @@ impl SubgraphInternalEdge {
     }
 }
 
-/// Direction of a composite boundary port (FLOWIP-128a D1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PortDirection {
-    Input,
-    Output,
-}
-
-/// A durable reference from one physical topology edge to the named composite
-/// port that edge crosses (FLOWIP-128a B3).
+/// `CompositeBoundaryRef` names the input or output of a composite that one
+/// physical edge crosses.
 ///
-/// The port definition remains canonical in [`BoundaryPortSpec`]. Direction,
-/// member, and payload types are deliberately not duplicated here. A physical
-/// composite-to-composite edge can carry two references, one for the upstream
-/// composite's output port and one for the downstream composite's input port.
+/// The composite declares each input and output once, as a [`BoundarySpec`].
+/// An edge from one composite to another crosses an output of the first and
+/// an input of the second, so it holds two references.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct CompositePortRef {
+pub struct CompositeBoundaryRef {
     pub subgraph_id: String,
-    pub port_name: String,
+    pub name: String,
 }
 
-impl CompositePortRef {
-    pub fn new(subgraph_id: impl Into<String>, port_name: impl Into<String>) -> Self {
+impl CompositeBoundaryRef {
+    pub fn new(subgraph_id: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
             subgraph_id: subgraph_id.into(),
-            port_name: port_name.into(),
+            name: name.into(),
         }
     }
 }
 
-/// Declared boundary port on a composite (FLOWIP-128a D1). External edges
-/// bind to ports structurally by the downstream's declared input type, with
-/// the default port as fallback; the port names the `(member, payload set)`
-/// pair for diagnostics, Studio, and the future nominal binding surface.
+/// `BoundarySpec` declares one input or one output of a composite, with its
+/// name, the member stage that holds it, the payload event types that cross it
+/// and whether it is the default. The list that holds it, `inputs` or
+/// `outputs`, gives its direction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct BoundaryPortSpec {
+pub struct BoundarySpec {
     pub name: String,
-    pub direction: PortDirection,
     pub member_stage_id: StageId,
     pub payload_event_types: Vec<String>,
     pub default: bool,
 }
 
-impl BoundaryPortSpec {
+impl BoundarySpec {
     pub fn new(
         name: impl Into<String>,
-        direction: PortDirection,
         member_stage_id: StageId,
         payload_event_types: Vec<String>,
         default: bool,
     ) -> Self {
         Self {
             name: name.into(),
-            direction,
             member_stage_id,
             payload_event_types,
             default,

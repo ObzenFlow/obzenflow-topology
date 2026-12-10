@@ -24,19 +24,19 @@ expression: "serde_json::to_string_pretty(&info).expect(\"info serializes\")"
     "00000000000000000000000003"
   ],
   "collapsible": true,
-  "boundary_ports": [
+  "inputs": [
     {
       "name": "in",
-      "direction": "input",
       "member_stage_id": "00000000000000000000000003",
       "payload_event_types": [
         "order.validated.v1"
       ],
       "default": true
-    },
+    }
+  ],
+  "outputs": [
     {
       "name": "declined",
-      "direction": "output",
       "member_stage_id": "00000000000000000000000003",
       "payload_event_types": [
         "payment.declined.v1"

@@ -36,13 +36,12 @@ pub use scc_id::SccId;
 pub(crate) use stage_port::validate_ports;
 pub use stage_port::{
     ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome,
-    SystemConnectionInfo,
 };
 pub use stage_type::{StageRole, StageType};
 pub use status::StageStatus;
 pub use subgraphs::{
-    BoundaryPortSpec, CompositePortRef, PortDirection, StageSubgraphMembership,
-    SubgraphInternalEdge, TopologySubgraphInfo,
+    BoundarySpec, CompositeBoundaryRef, StageSubgraphMembership, SubgraphInternalEdge,
+    TopologySubgraphInfo,
 };
 pub use typing::{
     EdgeTypingInfo, EdgeTypingLabelSource, EdgeTypingRole, StageTypingInfo, TypeHintInfo,

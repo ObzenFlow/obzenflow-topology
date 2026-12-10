@@ -36,16 +36,13 @@ pub use builder::TopologyBuilder;
 pub use stages::StageInfo;
 pub use topology::{DirectedEdge, EdgeKind, Topology, TopologyMetrics, ValidationLevel};
 pub use types::{
-    BackpressureInfo, BoundaryPortSpec, CompositePortRef, ContractInfo, EdgeTypingInfo,
+    BackpressureInfo, BoundarySpec, CompositeBoundaryRef, ContractInfo, EdgeTypingInfo,
     EdgeTypingLabelSource, EdgeTypingRole, JoinMetadataInfo, MiddlewareAttachmentInfo,
-    MiddlewareAuthoredSite, MiddlewareFamily, MiddlewareInfo, MiddlewareOperation, PortDirection,
-    SccId, StageId, StageRole, StageStatus, StageSubgraphMembership, StageType, StageTypingInfo,
+    MiddlewareAuthoredSite, MiddlewareFamily, MiddlewareInfo, MiddlewareOperation, SccId, StageId,
+    StageRole, StageStatus, StageSubgraphMembership, StageType, StageTypingInfo,
     SubgraphInternalEdge, TopologySubgraphInfo, TypeHintInfo,
 };
-pub use types::{
-    ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome,
-    SystemConnectionInfo,
-};
+pub use types::{ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome};
 pub use types::{
     MiddlewareAttachmentKey, MiddlewareDetailsInfo, MiddlewareInfoError, MiddlewareSettingInfo,
     MiddlewareSettingsInfo, ResolvedSettingInfo, SettingProvenanceInfo, SettingSubject,

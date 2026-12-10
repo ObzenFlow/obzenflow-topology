@@ -27,7 +27,8 @@ pub enum TypeHintInfo {
     Mixed { names: Vec<String> },
 }
 
-/// Formats alternative type names in declaration order.
+/// `display_type_set` writes type names as one name, or as a set such as
+/// `{ A | B }`, in their first order and with no repeats.
 pub fn display_type_set<S: AsRef<str>>(names: &[S]) -> Option<String> {
     let mut seen = std::collections::HashSet::new();
     let names: Vec<_> = names

@@ -5,12 +5,14 @@
 use obzenflow_topology::{StageId, Topology, TopologyError};
 use serde_json::{json, Value};
 
+const PROCESSOR: &str = "payment_gateway_resilience::gateway::SimulatedProcessor";
+
 fn document() -> Value {
     json!({
         "stages": [{
             "id": "00000000000000000000000001", "name": "authorize_payment", "stage_type": "transform",
-            "ports": [{ "relation":"asks", "port":"PaymentGatewayPort", "system":"simulated-processor",
-                "requests":[{"type":"payment.authorize","guarantee":"exactly_once",
+            "ports": [{ "relation":"asks", "port":"PaymentGatewayPort", "system":PROCESSOR,
+                "requests":[{"type":"payment.authorize","method":"authorize","guarantee":"exactly_once",
                     "outcome":{"kind":"domain_facts","types":["payment.authorized","payment.declined"]}}] }]
         }, { "id": "00000000000000000000000002", "name": "paid", "stage_type": "sink" }],
         "edges": [{ "from":"00000000000000000000000001", "to":"00000000000000000000000002", "kind":"forward" }],
@@ -18,52 +20,52 @@ fn document() -> Value {
     })
 }
 
+fn authorize_payment() -> StageId {
+    StageId::from_bytes(1_u128.to_be_bytes())
+}
+
 #[test]
 fn ports_payment_roundtrips() {
     let doc = document();
     let topology: Topology = serde_json::from_value(doc.clone()).unwrap();
-    let port = &topology
-        .stage_info(StageId::from_bytes(1_u128.to_be_bytes()))
-        .unwrap()
-        .ports[0];
-    assert_eq!(port.system_label(), port.system);
+    let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
+    assert_eq!(port.system, PROCESSOR);
     assert_eq!(serde_json::to_value(topology).unwrap(), doc);
 }
 
 #[test]
-fn connection_descriptions_roundtrip() {
-    for address in ["localhost:11434", "[::1]:8080/v1", "db.internal"] {
-        let mut doc = document();
-        let port = &mut doc["stages"][0]["ports"][0];
-        port["display_name"] = json!("Payment gateway");
-        port["transport"] = json!("HTTP");
-        port["address"] = json!(address);
-        port["resource"] = json!("model");
-        let topology: Topology = serde_json::from_value(doc.clone()).unwrap();
-        assert_eq!(
-            topology
-                .stage_info(StageId::from_bytes(1_u128.to_be_bytes()))
-                .unwrap()
-                .ports[0]
-                .system_label(),
-            "Payment gateway"
-        );
-        assert_eq!(serde_json::to_value(topology).unwrap(), doc);
-    }
+fn system_label_returns_last_segment() {
+    let topology: Topology = serde_json::from_value(document()).unwrap();
+    let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
+    assert_eq!(port.system_label(), "SimulatedProcessor");
+
+    let mut doc = document();
+    doc["stages"][0]["ports"][0]["system"] = json!("ollama");
+    let topology: Topology = serde_json::from_value(doc).unwrap();
+    let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
+    assert_eq!(port.system_label(), "ollama");
 }
 
 #[test]
-fn addresses_private_components_refused() {
-    for address in [
-        "https://db.internal",
-        "user:pass@db",
-        "api/v1?token=x",
-        "api#key",
-        "[::1]:99999",
-        "api\nother",
-    ] {
+fn ai_row_resource_roundtrips() {
+    let mut doc = document();
+    let port = &mut doc["stages"][0]["ports"][0];
+    port["port"] = json!("chat");
+    port["system"] = json!("ollama");
+    port["resource"] = json!("llama3.1:8b");
+    port["requests"] = json!([{"type":"obzenflow.ai.chat_completion","guarantee":"at_least_once",
+        "outcome":{"kind":"recorded_reply"}}]);
+    let topology: Topology = serde_json::from_value(doc.clone()).unwrap();
+    let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
+    assert_eq!(port.resource.as_deref(), Some("llama3.1:8b"));
+    assert_eq!(serde_json::to_value(topology).unwrap(), doc);
+}
+
+#[test]
+fn system_multiline_row_refused() {
+    for system in ["first\nsecond", "first\r\nsecond"] {
         let mut doc = document();
-        doc["stages"][0]["ports"][0]["address"] = json!(address);
+        doc["stages"][0]["ports"][0]["system"] = json!(system);
         assert!(serde_json::from_value::<Topology>(doc).is_err());
     }
 }
@@ -78,19 +80,16 @@ fn ports_legacy_documents_roundtrip() {
 }
 
 #[test]
-fn ports_invalid_replacement_preserves_binding() {
+fn ports_invalid_replacement_refused() {
     let mut topology: Topology = serde_json::from_value(document()).unwrap();
-    let id = StageId::from_bytes(1_u128.to_be_bytes());
+    let id = authorize_payment();
     let mut stage = topology.stage_info(id).unwrap().clone();
-    stage.ports[0].system = "invalid name".into();
+    stage.ports[0].system = "first\nsecond".into();
     assert!(matches!(
         topology.replace_stage_info(stage),
         Err(TopologyError::InvalidStagePorts { .. })
     ));
-    assert_eq!(
-        topology.stage_info(id).unwrap().ports[0].system,
-        "simulated-processor"
-    );
+    assert_eq!(topology.stage_info(id).unwrap().ports[0].system, PROCESSOR);
 }
 
 #[test]
@@ -110,7 +109,8 @@ fn delivery_guarantees_roundtrip() {
     for guarantee in ["at_least_once", "at_most_once", "exactly_once"] {
         let mut doc = document();
         doc["stages"][1]["ports"] = json!([{
-            "relation": "delivers", "port": "DigestOutputPort", "system": "hn-digest-postgres",
+            "relation": "delivers", "port": "DigestOutputPort",
+            "system": "hn_ai_digest_demo::flow::PostgresDigest",
             "requests": [{"type": "hn.digest.publish", "method": "publish", "guarantee": guarantee,
                 "outcome": {"kind": "recorded_reply"}}]
         }]);

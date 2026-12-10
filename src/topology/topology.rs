@@ -4,7 +4,7 @@
 
 use crate::stages::{StageId, StageInfo};
 use crate::topology::DirectedEdge;
-use crate::types::{PortDirection, SccId, StageRole, TopologySubgraphInfo};
+use crate::types::{BoundarySpec, SccId, StageRole, TopologySubgraphInfo};
 use crate::validation::{
     compute_sccs, validate_all_connections, validate_edges_and_structure,
     validate_topology_structure, TopologyError, ValidationResult,
@@ -142,55 +142,60 @@ impl Topology {
         self.validate_with_level(ValidationLevel::Full)
     }
 
-    /// Validate named composite boundary ports against the physical graph.
-    ///
-    /// Port bindings are build-derived structural graph-cut evidence: they are
-    /// the durable identity used by runtime metrics and Studio. Every edge
-    /// crossing a registered member cut must therefore name exactly one port
-    /// for that composite, and every named port must agree with its canonical
-    /// member, direction, and payload ownership.
+    /// `Topology::validate_composite_boundaries` checks the inputs and outputs
+    /// of each composite against the physical graph. Each edge that crosses
+    /// the member cut of a composite names exactly one input or output of that
+    /// composite, and that input or output agrees with the edge's member and
+    /// direction. The payload event types of a composite's inputs, or of its
+    /// outputs, have one owner each.
     pub fn validate_composite_boundaries(&self) -> Result<(), TopologyError> {
-        // Topology construction validates the physical graph before additive
-        // annotations are attached. Re-run this method after the subgraph
-        // registry is installed to validate named bindings.
         if self.subgraphs.is_empty() {
             return Ok(());
         }
 
         for subgraph in &self.subgraphs {
             let members: HashSet<StageId> = subgraph.member_stage_ids.iter().copied().collect();
-            let mut ports_by_name = HashMap::new();
-            let mut payload_owner: HashMap<(PortDirection, &str), &str> = HashMap::new();
+            let mut by_name: HashMap<&str, (BoundarySide, &BoundarySpec)> = HashMap::new();
+            let mut payload_owner: HashMap<(BoundarySide, &str), &str> = HashMap::new();
+            let declared = subgraph
+                .inputs
+                .iter()
+                .map(|spec| (BoundarySide::Input, spec))
+                .chain(
+                    subgraph
+                        .outputs
+                        .iter()
+                        .map(|spec| (BoundarySide::Output, spec)),
+                );
 
-            for port in &subgraph.boundary_ports {
-                if !members.contains(&port.member_stage_id) {
+            for (side, spec) in declared {
+                if !members.contains(&spec.member_stage_id) {
                     return Err(TopologyError::InvalidCompositeBoundary {
                         composite: subgraph.subgraph_id.clone(),
                         reason: format!(
-                            "port '{}' names stage {} which is not a member",
-                            port.name, port.member_stage_id
+                            "{} '{}' names stage {}, which is not a member",
+                            side.word(),
+                            spec.name,
+                            spec.member_stage_id
                         ),
                     });
                 }
-                if ports_by_name.insert(port.name.as_str(), port).is_some() {
+                if by_name.insert(spec.name.as_str(), (side, spec)).is_some() {
                     return Err(TopologyError::InvalidCompositeBoundary {
                         composite: subgraph.subgraph_id.clone(),
-                        reason: format!("duplicate boundary port '{}'", port.name),
+                        reason: format!("duplicate input or output name '{}'", spec.name),
                     });
                 }
-                for payload in &port.payload_event_types {
+                for payload in &spec.payload_event_types {
                     if let Some(first) =
-                        payload_owner.insert((port.direction, payload.as_str()), port.name.as_str())
+                        payload_owner.insert((side, payload.as_str()), spec.name.as_str())
                     {
                         return Err(TopologyError::InvalidCompositeBoundary {
                             composite: subgraph.subgraph_id.clone(),
                             reason: format!(
-                                "payload event type '{payload}' is owned by both {} ports '{first}' and '{}'",
-                                match port.direction {
-                                    PortDirection::Input => "input",
-                                    PortDirection::Output => "output",
-                                },
-                                port.name
+                                "payload event type '{payload}' is owned by both {}s '{first}' and '{}'",
+                                side.word(),
+                                spec.name
                             ),
                         });
                     }
@@ -199,15 +204,15 @@ impl Topology {
 
             for edge in &self.edges {
                 let refs: Vec<_> = edge
-                    .composite_ports
+                    .crosses
                     .iter()
-                    .filter(|port_ref| port_ref.subgraph_id == subgraph.subgraph_id)
+                    .filter(|crossed| crossed.subgraph_id == subgraph.subgraph_id)
                     .collect();
                 if refs.len() > 1 {
                     return Err(TopologyError::InvalidCompositeBoundary {
                         composite: subgraph.subgraph_id.clone(),
                         reason: format!(
-                            "edge {} -> {} names more than one port for the same composite",
+                            "edge {} -> {} names more than one input or output of the same composite",
                             edge.from, edge.to
                         ),
                     });
@@ -216,12 +221,12 @@ impl Topology {
                 let from_member = members.contains(&edge.from);
                 let to_member = members.contains(&edge.to);
                 let crosses_cut = from_member != to_member;
-                let Some(port_ref) = refs.first().copied() else {
+                let Some(crossed) = refs.first().copied() else {
                     if crosses_cut {
                         return Err(TopologyError::InvalidCompositeBoundary {
                             composite: subgraph.subgraph_id.clone(),
                             reason: format!(
-                                "crossing edge {} -> {} has no named port binding",
+                                "crossing edge {} -> {} names no input or output",
                                 edge.from, edge.to
                             ),
                         });
@@ -229,37 +234,34 @@ impl Topology {
                     continue;
                 };
 
-                let Some(port) = ports_by_name.get(port_ref.port_name.as_str()).copied() else {
+                let Some((side, spec)) = by_name.get(crossed.name.as_str()).copied() else {
                     return Err(TopologyError::InvalidCompositeBoundary {
                         composite: subgraph.subgraph_id.clone(),
                         reason: format!(
-                            "edge {} -> {} references unknown port '{}'",
-                            edge.from, edge.to, port_ref.port_name
+                            "edge {} -> {} names input or output '{}', which the composite does not declare",
+                            edge.from, edge.to, crossed.name
                         ),
                     });
                 };
 
-                let endpoints_match = match port.direction {
-                    PortDirection::Input => {
-                        edge.to == port.member_stage_id && !from_member && to_member
+                let endpoints_match = match side {
+                    BoundarySide::Input => {
+                        edge.to == spec.member_stage_id && !from_member && to_member
                     }
-                    PortDirection::Output => {
-                        edge.from == port.member_stage_id && from_member && !to_member
+                    BoundarySide::Output => {
+                        edge.from == spec.member_stage_id && from_member && !to_member
                     }
                 };
                 if !endpoints_match {
                     return Err(TopologyError::InvalidCompositeBoundary {
                         composite: subgraph.subgraph_id.clone(),
                         reason: format!(
-                            "edge {} -> {} does not cross {} port '{}' at member {}",
+                            "edge {} -> {} does not cross {} '{}' at member {}",
                             edge.from,
                             edge.to,
-                            match port.direction {
-                                PortDirection::Input => "input",
-                                PortDirection::Output => "output",
-                            },
-                            port.name,
-                            port.member_stage_id
+                            side.word(),
+                            spec.name,
+                            spec.member_stage_id
                         ),
                     });
                 }
@@ -267,14 +269,14 @@ impl Topology {
         }
 
         for edge in &self.edges {
-            for port_ref in &edge.composite_ports {
+            for crossed in &edge.crosses {
                 if !self
                     .subgraphs
                     .iter()
-                    .any(|subgraph| subgraph.subgraph_id == port_ref.subgraph_id)
+                    .any(|subgraph| subgraph.subgraph_id == crossed.subgraph_id)
                 {
                     return Err(TopologyError::InvalidCompositeBoundary {
-                        composite: port_ref.subgraph_id.clone(),
+                        composite: crossed.subgraph_id.clone(),
                         reason: format!(
                             "edge {} -> {} references an unknown composite",
                             edge.from, edge.to
@@ -775,6 +777,21 @@ impl Topology {
             self.api_version = Some(version);
         }
         self
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum BoundarySide {
+    Input,
+    Output,
+}
+
+impl BoundarySide {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Input => "input",
+            Self::Output => "output",
+        }
     }
 }
 
