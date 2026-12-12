@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-use obzenflow_topology::{StageId, Topology, TopologyError};
+use obzenflow_topology::{StageId, SystemAddress, Topology, TopologyError};
 use serde_json::{json, Value};
 
 const PROCESSOR: &str = "payment_gateway_resilience::gateway::SimulatedProcessor";
@@ -11,7 +11,7 @@ fn document() -> Value {
     json!({
         "stages": [{
             "id": "00000000000000000000000001", "name": "authorize_payment", "stage_type": "transform",
-            "ports": [{ "relation":"asks", "port":"PaymentGatewayPort", "system":PROCESSOR,
+            "ports": [{ "relation":"asks", "port":"PaymentGatewayPort", "system":PROCESSOR, "instance":1,
                 "requests":[{"type":"payment.authorize","method":"authorize","guarantee":"exactly_once",
                     "outcome":{"kind":"domain_facts","types":["payment.authorized","payment.declined"]}}] }]
         }, { "id": "00000000000000000000000002", "name": "paid", "stage_type": "sink" }],
@@ -47,17 +47,23 @@ fn system_label_returns_last_segment() {
 }
 
 #[test]
-fn ai_row_resource_roundtrips() {
+fn model_address_roundtrips() {
     let mut doc = document();
     let port = &mut doc["stages"][0]["ports"][0];
-    port["port"] = json!("chat");
-    port["system"] = json!("ollama");
-    port["resource"] = json!("llama3.1:8b");
-    port["requests"] = json!([{"type":"obzenflow.ai.chat_completion","guarantee":"at_least_once",
-        "outcome":{"kind":"recorded_reply"}}]);
+    port["port"] = json!("ChatModel");
+    port["system"] = json!("obzenflow_infra::ai::rig::chat_model::RigChatModel");
+    port["address"] = json!({"model": {"endpoint": "ollama", "model": "llama3.1:8b"}});
+    port["requests"] = json!([{"type":"obzenflow.ai.chat_completion","method":"chat",
+        "guarantee":"at_least_once","outcome":{"kind":"recorded_reply"}}]);
     let topology: Topology = serde_json::from_value(doc.clone()).unwrap();
     let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
-    assert_eq!(port.resource.as_deref(), Some("llama3.1:8b"));
+    assert_eq!(
+        port.address,
+        Some(SystemAddress::Model {
+            endpoint: "ollama".into(),
+            model: "llama3.1:8b".into(),
+        })
+    );
     assert_eq!(serde_json::to_value(topology).unwrap(), doc);
 }
 
@@ -110,7 +116,7 @@ fn delivery_guarantees_roundtrip() {
         let mut doc = document();
         doc["stages"][1]["ports"] = json!([{
             "relation": "delivers", "port": "DigestOutputPort",
-            "system": "hn_ai_digest_demo::flow::PostgresDigest",
+            "system": "hn_ai_digest_demo::flow::PostgresDigest", "instance": 2,
             "requests": [{"type": "hn.digest.publish", "method": "publish", "guarantee": guarantee,
                 "outcome": {"kind": "recorded_reply"}}]
         }]);
@@ -129,10 +135,71 @@ fn delivery_domain_facts_refused() {
 }
 
 #[test]
-fn source_effect_requests_refused() {
+fn reads_request_with_guarantee_refused() {
     for relation in ["reads", "receives"] {
         let mut doc = document();
         doc["stages"][0]["ports"][0]["relation"] = json!(relation);
         assert!(serde_json::from_value::<Topology>(doc).is_err());
     }
+}
+
+#[test]
+fn row_with_address_roundtrips() {
+    let mut doc = document();
+    doc["stages"][0]["ports"][0]["address"] = json!({"file": "target/gateway-calls.jsonl"});
+    doc["stages"][1]["ports"] = json!([{
+        "relation": "delivers", "port": "DigestOutputPort",
+        "system": "hn_ai_digest_demo::flow::PostgresDigest", "instance": 2,
+        "address": {"database": {"host": "localhost:15432", "database": "obzenflow",
+            "schema": "obzenflow_example", "table": "hn_digest_summaries"}},
+        "acks": "none",
+        "requests": [{"type": "hn.digest.publish", "method": "publish", "guarantee": "at_least_once",
+            "outcome": {"kind": "recorded_reply"}}]
+    }]);
+    doc["stages"].as_array_mut().unwrap().extend([
+        json!({ "id": "00000000000000000000000003", "name": "live_tx", "stage_type": "infinite_source",
+            "ports": [{ "relation": "receives", "port": "Events",
+                "system": "obzenflow_infra::web::endpoints::event_ingestion::IngressEvents", "instance": 3,
+                "address": {"route": "POST /api/bank/tx/events"},
+                "requests": [{"type": "bank.ledger_entry"}] }] }),
+        json!({ "id": "00000000000000000000000004", "name": "hn_stories", "stage_type": "finite_source",
+            "ports": [{ "relation": "reads", "port": "ListDetail",
+                "system": "obzenflow_infra::systems::http::api::list_detail::ListDetailApi", "instance": 4,
+                "address": {"server": "https://hacker-news.firebaseio.com"},
+                "requests": [{"type": "obzenflow.list_detail.read", "method": "read"}] }] }),
+    ]);
+    doc["edges"].as_array_mut().unwrap().extend([
+        json!({ "from": "00000000000000000000000003", "to": "00000000000000000000000002", "kind": "forward" }),
+        json!({ "from": "00000000000000000000000004", "to": "00000000000000000000000002", "kind": "forward" }),
+    ]);
+    let topology: Topology = serde_json::from_value(doc.clone()).unwrap();
+    let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
+    assert_eq!(
+        port.address,
+        Some(SystemAddress::File("target/gateway-calls.jsonl".into()))
+    );
+    assert_eq!(serde_json::to_value(topology).unwrap(), doc);
+}
+
+#[test]
+fn address_multiline_refused() {
+    for address in [
+        json!({"file": "first\nsecond"}),
+        json!({"route": "POST /first\nsecond"}),
+        json!({"model": {"endpoint": "ollama", "model": "first\nsecond"}}),
+    ] {
+        let mut doc = document();
+        doc["stages"][0]["ports"][0]["address"] = address;
+        assert!(serde_json::from_value::<Topology>(doc).is_err());
+    }
+}
+
+#[test]
+fn source_row_acks_none_refused() {
+    let mut doc = document();
+    let port = &mut doc["stages"][0]["ports"][0];
+    port["relation"] = json!("reads");
+    port.as_object_mut().unwrap().remove("requests");
+    port["acks"] = json!("none");
+    assert!(serde_json::from_value::<Topology>(doc).is_err());
 }

@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
+A stage can now list the ports that it uses to reach outside systems, with the system behind each port, where that system works and the requests that go through the port. A composite's named ports are now its inputs and outputs, so port means only the port of a stage.
+
+### Breaking changes
+- `TopologySubgraphInfo` lists a composite's `inputs` and `outputs`, which `with_inputs` and `with_outputs` set, in place of `boundary_ports`. `BoundaryPortSpec` is renamed `BoundarySpec` and has no direction, because the list that holds it gives the direction, and `PortDirection` is removed.
+- `DirectedEdge` names the input or output that it crosses in `crosses`, which `with_crosses` sets, in place of `composite_ports`. `CompositePortRef` is renamed `CompositeBoundaryRef`, and its `port_name` is now `name`.
+- `TopologyError` has a new `InvalidStagePorts` variant. A `match` over every error needs an arm for it.
+
+### Added
+- Each stage can list its ports in `StageInfo::ports`. An `ExternalPortInfo` names the port, the system behind it, a number that tells apart two systems of the same type, and whether the stage asks the system, reads from it, receives from it or delivers to it.
+- A port can give the address of its system as a `SystemAddress`, which is a file, a database table, a route of the run's web host, a server or a model at an endpoint.
+- A port lists its requests, each with its type and, when it has them, its method, guarantee and outcome.
+- A port's `acks` tells whether its system acknowledges each call, as `Acks::System` or `Acks::None`.
+- `ExternalPortInfo::system_label()` gives the name of a port's system without its module path.
+- Loading, and `Topology::replace_stage_info`, refuse a stage whose ports are malformed, such as two ports with the same name.
+- `types::typing::display_type_set` shows a list of type names as one name, or as a set such as { A | B }.
+
+### Changed
+- `TypeHintInfo::display_name()` now separates the types of a mixed type with a bar, as in { OrderPlaced | OrderCancelled }, shows each type once, and keeps the module path of two types that would otherwise show the same name.
+- When loading refuses a composite, the message names the input or output at fault, where it said port before.
+
+### Upgrading from 0.8
+
+Declare a composite's inputs and outputs in their own lists:
+
+```diff
+-let spec = BoundaryPortSpec::new("orders", PortDirection::Input, member, types, true);
+-let info = info.with_boundary_ports(vec![spec]);
++let spec = BoundarySpec::new("orders", member, types, true);
++let info = info.with_inputs(vec![spec]);
+```
+
+Name the input or output that an edge crosses:
+
+```diff
+-let edge = edge.with_composite_ports(vec![CompositePortRef::new("checkout", "orders")]);
++let edge = edge.with_crosses(vec![CompositeBoundaryRef::new("checkout", "orders")]);
+```
+
+Read them by their new names:
+
+```diff
+-let inputs = subgraph.boundary_ports.iter().filter(|p| p.direction == PortDirection::Input);
+-let names: Vec<_> = edge.composite_ports.iter().map(|p| &p.port_name).collect();
++let inputs = subgraph.inputs.iter();
++let names: Vec<_> = edge.crosses.iter().map(|c| &c.name).collect();
+```
+
+Add the new error wherever you match on every error:
+
+```diff
+     TopologyError::InvalidMiddlewareInfo { .. } => "middleware",
++    TopologyError::InvalidStagePorts { .. } => "ports",
+```
+
+Topologies with composites written by 0.8 don't load in 0.9, so upgrade the code that writes them and the code that reads them together, such as ObzenFlow and Studio.
+
 ## [0.8.0] - 2026-11-07
 
 Built-in middleware now lists its settings the same way custom middleware does, each with its value, where the value came from and the text to show for it. Adding a setting to a middleware no longer needs a new release of this crate. A stage that outputs several event types can now name them all.
@@ -204,7 +262,8 @@ The first version, extracted from ObzenFlow. It describes a flow's stages and ho
 - Stage and edge types, stage ids, and a builder for putting a topology together.
 - Checks that every stage is connected, and cycle detection that allows feedback loops through several stages but refuses a stage connected to itself.
 
-[Unreleased]: https://github.com/ObzenFlow/obzenflow-topology/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/ObzenFlow/obzenflow-topology/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/ObzenFlow/obzenflow-topology/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/ObzenFlow/obzenflow-topology/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/ObzenFlow/obzenflow-topology/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ObzenFlow/obzenflow-topology/releases/tag/v0.6.0

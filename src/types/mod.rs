@@ -35,7 +35,8 @@ pub use middleware::{
 pub use scc_id::SccId;
 pub(crate) use stage_port::validate_ports;
 pub use stage_port::{
-    ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome,
+    Acks, ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome,
+    SystemAddress,
 };
 pub use stage_type::{StageRole, StageType};
 pub use status::StageStatus;
