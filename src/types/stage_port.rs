@@ -59,8 +59,7 @@ pub enum Acks {
 }
 
 impl Acks {
-    /// `Acks::is_system` returns true when the system acknowledges each call.
-    pub fn is_system(&self) -> bool {
+    fn is_system(&self) -> bool {
         *self == Acks::System
     }
 }
@@ -168,8 +167,7 @@ pub(crate) fn validate_ports(ports: &[ExternalPortInfo]) -> Result<(), &'static 
 }
 
 impl SystemAddress {
-    /// `SystemAddress::parts` gives the parts of the address, in the order that Studio shows them.
-    pub fn parts(&self) -> impl Iterator<Item = &str> {
+    fn parts(&self) -> impl Iterator<Item = &str> {
         let parts: Vec<&str> = match self {
             SystemAddress::File(path) => vec![path],
             SystemAddress::Database {

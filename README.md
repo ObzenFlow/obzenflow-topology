@@ -7,7 +7,7 @@ validate their wiring, and exchange the same topology as JSON.
 - Model stages, directed connections, and composite subgraphs with named inputs and outputs.
 - Check that connections are valid and every stage lies on a source-to-sink path.
 - Query neighbouring stages and identify feedback loops.
-- Carry typed metadata for stage status, middleware, contracts, and event types.
+- Carry typed metadata for stage status, middleware, contracts, event types, and the ports that stages use to reach outside systems.
 
 Pipeline execution is handled by the ObzenFlow runtime.
 
