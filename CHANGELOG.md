@@ -7,53 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.9.0] - 2026-12-11
+## [0.9.0] - 2026-12-12
 
-A stage can now list the ports that it uses to reach outside systems, with the system behind each port, where that system works and the requests that go through the port. A composite's named ports are now its inputs and outputs, so port means only the port of a stage.
+A stage can now list the ports that it uses to reach outside systems, with the system behind each port. A composite now has inputs and outputs, where before it had ports.
 
 ### Breaking changes
-- `TopologySubgraphInfo` lists a composite's `inputs` and `outputs`, which `with_inputs` and `with_outputs` set, in place of `boundary_ports`. `BoundaryPortSpec` is renamed `BoundarySpec` and has no direction, because the list that holds it gives the direction, and `PortDirection` is removed.
-- `DirectedEdge` names the input or output that it crosses in `crosses`, which `with_crosses` sets, in place of `composite_ports`. `CompositePortRef` is renamed `CompositeBoundaryRef`, and its `port_name` is now `name`.
-- `TopologyError` has a new `InvalidStagePorts` variant. A `match` over every error needs an arm for it.
+- `TopologySubgraphInfo` has `inputs` and `outputs` instead of `boundary_ports`.
+- `BoundaryPortSpec` is now `BoundarySpec`, which has no direction. `PortDirection` is removed.
+- `DirectedEdge` has `from_output` and `to_input` instead of `composite_ports`. They name the composite output that an edge leaves and the composite input that it enters.
+- `CompositePortRef` is now `CompositeBoundaryRef`, and its `port_name` is now `name`.
+- `TopologyError` has a new `InvalidStagePorts` variant for a stage whose ports are not valid, such as two ports with the same name.
+- Topologies with composites written by 0.8 no longer load.
 
 ### Added
-- Each stage can list its ports in `StageInfo::ports`. An `ExternalPortInfo` names the port, the system behind it, a number that tells apart two systems of the same type, and whether the stage asks the system, reads from it, receives from it or delivers to it.
-- A port can give the address of its system as a `SystemAddress`, which is a file, a database table, a route of the run's web host, a server or a model at an endpoint.
-- A port lists its requests, each with its type and, when it has them, its method, guarantee and outcome.
-- A port's `acks` tells whether its system acknowledges each call, as `Acks::System` or `Acks::None`.
-- `ExternalPortInfo::system_label()` gives the name of a port's system without its module path.
-- Loading, and `Topology::replace_stage_info`, refuse a stage whose ports are malformed, such as two ports with the same name.
+- `StageInfo::ports` lists the ports that a stage uses. Each `ExternalPortInfo` names a port and the system behind it.
+- A port can give the address of its system as a `SystemAddress`, such as a file or a database table.
+- A port can list the requests that its stage sends through it.
+- `ExternalPortInfo::system_label()` gives the name of the system without its module path.
 - `types::typing::display_type_set` shows a list of type names as one name, or as a set such as { A | B }.
 
 ### Changed
-- `TypeHintInfo::display_name()` now separates the types of a mixed type with a bar, as in { OrderPlaced | OrderCancelled }, shows each type once, and keeps the module path of two types that would otherwise show the same name.
-- When loading refuses a composite, the message names the input or output at fault, where it said port before.
+- `TypeHintInfo::display_name()` now shows a mixed type as { A | B }, where before it showed { A, B }.
+- `TypeHintInfo::display_name()` now keeps the module path of two types that have the same name, as in { left::Fault | right::Fault }.
+- Errors about a composite now say input or output, where before they said port.
 
 ### Upgrading from 0.8
 
-Declare a composite's inputs and outputs in their own lists:
+Declare the inputs and outputs of a composite in their own lists:
 
 ```diff
 -let spec = BoundaryPortSpec::new("orders", PortDirection::Input, member, types, true);
 -let info = info.with_boundary_ports(vec![spec]);
+-let inputs = info.boundary_ports.iter().filter(|p| p.direction == PortDirection::Input);
 +let spec = BoundarySpec::new("orders", member, types, true);
 +let info = info.with_inputs(vec![spec]);
++let inputs = info.inputs.iter();
 ```
 
-Name the input or output that an edge crosses:
+Name the composite input that an edge enters, or the composite output that the edge leaves:
 
 ```diff
 -let edge = edge.with_composite_ports(vec![CompositePortRef::new("checkout", "orders")]);
-+let edge = edge.with_crosses(vec![CompositeBoundaryRef::new("checkout", "orders")]);
-```
-
-Read them by their new names:
-
-```diff
--let inputs = subgraph.boundary_ports.iter().filter(|p| p.direction == PortDirection::Input);
 -let names: Vec<_> = edge.composite_ports.iter().map(|p| &p.port_name).collect();
-+let inputs = subgraph.inputs.iter();
-+let names: Vec<_> = edge.crosses.iter().map(|c| &c.name).collect();
++let edge = edge.with_to_input(CompositeBoundaryRef::new("checkout", "orders"));
++let input = edge.to_input.as_ref().map(|input| &input.name);
++let output = edge.from_output.as_ref().map(|output| &output.name);
 ```
 
 Add the new error wherever you match on every error:
@@ -63,7 +61,7 @@ Add the new error wherever you match on every error:
 +    TopologyError::InvalidStagePorts { .. } => "ports",
 ```
 
-Topologies with composites written by 0.8 don't load in 0.9, so upgrade the code that writes them and the code that reads them together, such as ObzenFlow and Studio.
+Upgrade the code that writes topologies and the code that reads them together, such as ObzenFlow and Studio.
 
 ## [0.8.0] - 2026-11-07
 

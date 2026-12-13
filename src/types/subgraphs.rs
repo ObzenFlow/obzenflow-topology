@@ -173,12 +173,12 @@ impl SubgraphInternalEdge {
     }
 }
 
-/// `CompositeBoundaryRef` names the input or output of a composite that one
-/// physical edge crosses.
+/// `CompositeBoundaryRef` names one input or one output of a composite.
 ///
 /// The composite declares each input and output once, as a [`BoundarySpec`].
-/// An edge from one composite to another crosses an output of the first and
-/// an input of the second, so it holds two references.
+/// An edge from one composite to another leaves the first through an output
+/// and enters the second through an input. That edge sets both
+/// `DirectedEdge::from_output` and `DirectedEdge::to_input`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CompositeBoundaryRef {

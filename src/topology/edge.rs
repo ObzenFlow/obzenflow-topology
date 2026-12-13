@@ -30,10 +30,12 @@ impl std::fmt::Display for EdgeKind {
 ///
 /// Structural fields (`from`, `to`, `kind`) drive validation and traversal.
 /// `backpressure`, `contracts`, and `typing` are optional product annotations
-/// populated during flow build. `crosses` is the structural exception. It
-/// names the input or output of a composite at a validated graph cut, which
-/// runtime boundary classification reads. Edge identity and traversal use
-/// only the physical triple.
+/// populated during flow build. `from_output` and `to_input` are the
+/// structural exception. `from_output` names the output of a composite that
+/// the edge leaves, and `to_input` names the input of a composite that the
+/// edge enters. Validation checks them against the graph cut, and runtime
+/// boundary classification reads them. Edge identity and traversal use only
+/// the physical triple.
 ///
 /// Equality and hashing intentionally consider only the structural triple
 /// `(from, to, kind)`. Two edges with the same endpoints but different
@@ -58,8 +60,11 @@ pub struct DirectedEdge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing: Option<EdgeTypingInfo>,
 
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub crosses: Vec<CompositeBoundaryRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_output: Option<CompositeBoundaryRef>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_input: Option<CompositeBoundaryRef>,
 }
 
 impl DirectedEdge {
@@ -71,7 +76,8 @@ impl DirectedEdge {
             backpressure: None,
             contracts: None,
             typing: None,
-            crosses: Vec::new(),
+            from_output: None,
+            to_input: None,
         }
     }
 
@@ -85,8 +91,13 @@ impl DirectedEdge {
         self
     }
 
-    pub fn with_crosses(mut self, crosses: Vec<CompositeBoundaryRef>) -> Self {
-        self.crosses = crosses;
+    pub fn with_from_output(mut self, output: CompositeBoundaryRef) -> Self {
+        self.from_output = Some(output);
+        self
+    }
+
+    pub fn with_to_input(mut self, input: CompositeBoundaryRef) -> Self {
+        self.to_input = Some(input);
         self
     }
 }

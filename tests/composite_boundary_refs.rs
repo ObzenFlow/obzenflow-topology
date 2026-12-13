@@ -21,16 +21,14 @@ fn fixture(
     let sink = stage_id(4);
     let composite = "test:branch";
 
-    let input_refs = if annotate_input {
-        vec![CompositeBoundaryRef::new(composite, "in")]
-    } else {
-        Vec::new()
-    };
-    let output_refs = if annotate_output {
-        vec![CompositeBoundaryRef::new(composite, "out")]
-    } else {
-        Vec::new()
-    };
+    let mut into_branch = DirectedEdge::new(source, entry, EdgeKind::Forward);
+    if annotate_input {
+        into_branch = into_branch.with_to_input(CompositeBoundaryRef::new(composite, "in"));
+    }
+    let mut out_of_branch = DirectedEdge::new(exit, sink, EdgeKind::Forward);
+    if annotate_output {
+        out_of_branch = out_of_branch.with_from_output(CompositeBoundaryRef::new(composite, "out"));
+    }
 
     let topology = Topology::new_unvalidated(
         vec![
@@ -40,9 +38,9 @@ fn fixture(
             StageInfo::new(sink, "sink", StageType::Sink),
         ],
         vec![
-            DirectedEdge::new(source, entry, EdgeKind::Forward).with_crosses(input_refs),
+            into_branch,
             DirectedEdge::new(entry, exit, EdgeKind::Forward),
-            DirectedEdge::new(exit, sink, EdgeKind::Forward).with_crosses(output_refs),
+            out_of_branch,
         ],
     )
     .expect("structural topology")
@@ -108,11 +106,11 @@ fn internal_edge_boundary_ref_refused() {
         ],
         vec![
             DirectedEdge::new(source, entry, EdgeKind::Forward)
-                .with_crosses(vec![CompositeBoundaryRef::new("test:branch", "in")]),
+                .with_to_input(CompositeBoundaryRef::new("test:branch", "in")),
             DirectedEdge::new(entry, exit, EdgeKind::Forward)
-                .with_crosses(vec![CompositeBoundaryRef::new("test:branch", "out")]),
+                .with_from_output(CompositeBoundaryRef::new("test:branch", "out")),
             DirectedEdge::new(exit, sink, EdgeKind::Forward)
-                .with_crosses(vec![CompositeBoundaryRef::new("test:branch", "out")]),
+                .with_from_output(CompositeBoundaryRef::new("test:branch", "out")),
         ],
     )
     .expect("structural topology")
@@ -225,10 +223,9 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         true,
     )]);
 
-    let crossing = DirectedEdge::new(completed, audit_entry, EdgeKind::Forward).with_crosses(vec![
-        CompositeBoundaryRef::new("saga:checkout", "completed"),
-        CompositeBoundaryRef::new("audit:orders", "in"),
-    ]);
+    let bridge = DirectedEdge::new(completed, audit_entry, EdgeKind::Forward)
+        .with_from_output(CompositeBoundaryRef::new("saga:checkout", "completed"))
+        .with_to_input(CompositeBoundaryRef::new("audit:orders", "in"));
     let topology = Topology::new_unvalidated(
         vec![
             StageInfo::new(source, "source", StageType::FiniteSource),
@@ -241,15 +238,15 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         ],
         vec![
             DirectedEdge::new(source, branch_entry, EdgeKind::Forward)
-                .with_crosses(vec![CompositeBoundaryRef::new("saga:checkout", "commands")]),
+                .with_to_input(CompositeBoundaryRef::new("saga:checkout", "commands")),
             DirectedEdge::new(branch_entry, completed, EdgeKind::Forward),
             DirectedEdge::new(branch_entry, failed, EdgeKind::Forward),
-            crossing,
+            bridge,
             DirectedEdge::new(failed, sink, EdgeKind::Forward)
-                .with_crosses(vec![CompositeBoundaryRef::new("saga:checkout", "failed")]),
+                .with_from_output(CompositeBoundaryRef::new("saga:checkout", "failed")),
             DirectedEdge::new(audit_entry, audit_exit, EdgeKind::Forward),
             DirectedEdge::new(audit_exit, sink, EdgeKind::Forward)
-                .with_crosses(vec![CompositeBoundaryRef::new("audit:orders", "out")]),
+                .with_from_output(CompositeBoundaryRef::new("audit:orders", "out")),
         ],
     )
     .unwrap()
@@ -259,7 +256,7 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         .expect("named multi-output and composite-to-composite cuts validate");
 
     let mut wire = serde_json::to_value(&topology).unwrap();
-    let crossing = wire["edges"]
+    let bridge = wire["edges"]
         .as_array()
         .unwrap()
         .iter()
@@ -269,11 +266,12 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         })
         .unwrap();
     assert_eq!(
-        crossing["crosses"],
-        serde_json::json!([
-            {"subgraph_id": "saga:checkout", "name": "completed"},
-            {"subgraph_id": "audit:orders", "name": "in"}
-        ])
+        bridge["from_output"],
+        serde_json::json!({"subgraph_id": "saga:checkout", "name": "completed"})
+    );
+    assert_eq!(
+        bridge["to_input"],
+        serde_json::json!({"subgraph_id": "audit:orders", "name": "in"})
     );
     let payloads: Vec<_> = wire["subgraphs"]
         .as_array()
@@ -293,7 +291,9 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
     serde_json::from_value::<Topology>(wire.clone()).expect("a complete graph cut round-trips");
 
     for edge in wire["edges"].as_array_mut().unwrap() {
-        edge.as_object_mut().unwrap().remove("crosses");
+        let edge = edge.as_object_mut().unwrap();
+        edge.remove("from_output");
+        edge.remove("to_input");
     }
     let error = serde_json::from_value::<Topology>(wire)
         .expect_err("a graph whose cuts name nothing must be regenerated");

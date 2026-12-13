@@ -203,10 +203,7 @@ fn topology_round_trips_with_full_annotations() {
                 edge.clone()
             };
             if edge.to == join_id {
-                annotated.with_crosses(vec![CompositeBoundaryRef::new(
-                    "ai_map_reduce:digest",
-                    "in",
-                )])
+                annotated.with_to_input(CompositeBoundaryRef::new("ai_map_reduce:digest", "in"))
             } else {
                 annotated
             }

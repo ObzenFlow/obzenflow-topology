@@ -4,7 +4,7 @@
 
 use crate::stages::{StageId, StageInfo};
 use crate::topology::DirectedEdge;
-use crate::types::{BoundarySpec, SccId, StageRole, TopologySubgraphInfo};
+use crate::types::{BoundarySpec, CompositeBoundaryRef, SccId, StageRole, TopologySubgraphInfo};
 use crate::validation::{
     compute_sccs, validate_all_connections, validate_edges_and_structure,
     validate_topology_structure, TopologyError, ValidationResult,
@@ -143,11 +143,12 @@ impl Topology {
     }
 
     /// `Topology::validate_composite_boundaries` checks the inputs and outputs
-    /// of each composite against the physical graph. Each edge that crosses
-    /// the member cut of a composite names exactly one input or output of that
-    /// composite, and that input or output agrees with the edge's member and
-    /// direction. The payload event types of a composite's inputs, or of its
-    /// outputs, have one owner each.
+    /// of each composite against the physical graph. An edge that enters a
+    /// composite names one of its inputs in `to_input`. An edge that leaves a
+    /// composite names one of its outputs in `from_output`. The member stage of
+    /// that input or output is the end of the edge inside the composite. The
+    /// payload event types of a composite's inputs, or of its outputs, have one
+    /// owner each.
     pub fn validate_composite_boundaries(&self) -> Result<(), TopologyError> {
         if self.subgraphs.is_empty() {
             return Ok(());
@@ -203,26 +204,29 @@ impl Topology {
             }
 
             for edge in &self.edges {
-                let refs: Vec<_> = edge
-                    .crosses
-                    .iter()
-                    .filter(|crossed| crossed.subgraph_id == subgraph.subgraph_id)
-                    .collect();
-                if refs.len() > 1 {
-                    return Err(TopologyError::InvalidCompositeBoundary {
-                        composite: subgraph.subgraph_id.clone(),
-                        reason: format!(
-                            "edge {} -> {} names more than one input or output of the same composite",
-                            edge.from, edge.to
-                        ),
-                    });
-                }
+                let in_subgraph =
+                    |boundary: &&CompositeBoundaryRef| boundary.subgraph_id == subgraph.subgraph_id;
+                let output = edge.from_output.as_ref().filter(in_subgraph);
+                let input = edge.to_input.as_ref().filter(in_subgraph);
+                let named = match (output, input) {
+                    (Some(_), Some(_)) => {
+                        return Err(TopologyError::InvalidCompositeBoundary {
+                            composite: subgraph.subgraph_id.clone(),
+                            reason: format!(
+                                "edge {} -> {} names more than one input or output of the same composite",
+                                edge.from, edge.to
+                            ),
+                        });
+                    }
+                    (Some(output), None) => Some((BoundarySide::Output, output)),
+                    (None, Some(input)) => Some((BoundarySide::Input, input)),
+                    (None, None) => None,
+                };
 
                 let from_member = members.contains(&edge.from);
                 let to_member = members.contains(&edge.to);
-                let crosses_cut = from_member != to_member;
-                let Some(crossed) = refs.first().copied() else {
-                    if crosses_cut {
+                let Some((side, boundary)) = named else {
+                    if from_member != to_member {
                         return Err(TopologyError::InvalidCompositeBoundary {
                             composite: subgraph.subgraph_id.clone(),
                             reason: format!(
@@ -234,14 +238,20 @@ impl Topology {
                     continue;
                 };
 
-                let Some((side, spec)) = by_name.get(crossed.name.as_str()).copied() else {
-                    return Err(TopologyError::InvalidCompositeBoundary {
-                        composite: subgraph.subgraph_id.clone(),
-                        reason: format!(
-                            "edge {} -> {} names input or output '{}', which the composite does not declare",
-                            edge.from, edge.to, crossed.name
-                        ),
-                    });
+                let spec = match by_name.get(boundary.name.as_str()).copied() {
+                    Some((declared, spec)) if declared == side => spec,
+                    _ => {
+                        return Err(TopologyError::InvalidCompositeBoundary {
+                            composite: subgraph.subgraph_id.clone(),
+                            reason: format!(
+                                "edge {} -> {} names {} '{}', which the composite does not declare",
+                                edge.from,
+                                edge.to,
+                                side.word(),
+                                boundary.name
+                            ),
+                        });
+                    }
                 };
 
                 let endpoints_match = match side {
@@ -269,14 +279,14 @@ impl Topology {
         }
 
         for edge in &self.edges {
-            for crossed in &edge.crosses {
+            for boundary in edge.from_output.iter().chain(edge.to_input.iter()) {
                 if !self
                     .subgraphs
                     .iter()
-                    .any(|subgraph| subgraph.subgraph_id == crossed.subgraph_id)
+                    .any(|subgraph| subgraph.subgraph_id == boundary.subgraph_id)
                 {
                     return Err(TopologyError::InvalidCompositeBoundary {
-                        composite: crossed.subgraph_id.clone(),
+                        composite: boundary.subgraph_id.clone(),
                         reason: format!(
                             "edge {} -> {} references an unknown composite",
                             edge.from, edge.to
