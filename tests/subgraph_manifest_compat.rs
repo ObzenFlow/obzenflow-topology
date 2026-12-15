@@ -2,12 +2,6 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! FLOWIP-128a D4/D9 manifest compatibility contract.
-//!
-//! The subgraph family evolves additively: a 0.4-shape document deserializes
-//! with defaults, a value with no annotations serializes byte-identical to
-//! the 0.4 shape, and unknown future fields are tolerated.
-
 use obzenflow_topology::{
     BoundarySpec, StageId, StageSubgraphMembership, SubgraphInternalEdge, TopologySubgraphInfo,
 };

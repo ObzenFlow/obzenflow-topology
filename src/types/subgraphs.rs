@@ -2,18 +2,10 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Logical subgraph annotations (FLOWIP-086z-part-2, extended by FLOWIP-128a).
-//!
-//! Subgraph membership identifies stages that participate in higher-level
-//! composite shapes (e.g. `ai_map_reduce:digest`). Each stage carries an
-//! optional `StageSubgraphMembership`; the topology carries an overall
-//! registry of `TopologySubgraphInfo` entries describing the shape.
-//!
-//! These types are `#[non_exhaustive]` and have structural constructors, as
-//! `StageInfo` has. So a new optional field does not break the serde form or
-//! the Rust API. Identity strings (`role`, the names of inputs and outputs,
-//! edge lane strings, `kind`) are durable identifiers. A new name for one
-//! breaks compatibility.
+//! The `subgraphs` module holds the logical subgraphs of a topology, such as the stages of one
+//! composite. Each stage can carry a `StageSubgraphMembership`, and the topology holds a
+//! `TopologySubgraphInfo` for each subgraph. The identity strings, such as `kind`, `role` and the
+//! names of inputs and outputs, are stable identifiers, and a change to one breaks compatibility.
 
 use crate::stages::StageId;
 use serde::{Deserialize, Serialize};
@@ -22,31 +14,27 @@ fn schema_version_one() -> u32 {
     1
 }
 
-// serde's skip_serializing_if predicate takes the field by reference
 fn is_schema_version_one(version: &u32) -> bool {
     *version == 1
 }
 
-/// Per-stage logical subgraph membership.
+/// `StageSubgraphMembership` is the membership of one stage in a logical subgraph.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct StageSubgraphMembership {
     pub subgraph_id: String,
     pub kind: String,
     pub binding: String,
-    /// Stable member role id (`[a-z][a-z0-9_]*`, unique per composite).
     pub role: String,
     pub order: u16,
     pub is_entry: bool,
     pub is_exit: bool,
-    /// Kind-scoped member classification (FLOWIP-128a D2), e.g. saga's
-    /// `compensatable` / `retriable` / `pivot` / `compensation` / `driver`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
 }
 
 impl StageSubgraphMembership {
-    /// Construct with annotations unset.
+    /// `StageSubgraphMembership::new` builds a membership with no class.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         subgraph_id: impl Into<String>,
@@ -75,7 +63,7 @@ impl StageSubgraphMembership {
     }
 }
 
-/// Registry entry describing one logical subgraph.
+/// `TopologySubgraphInfo` is the record of one logical subgraph in a topology.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TopologySubgraphInfo {
@@ -90,7 +78,6 @@ pub struct TopologySubgraphInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_subgraph_id: Option<String>,
     pub collapsible: bool,
-    /// Manifest schema version. Absent means 1; serialized only when > 1.
     #[serde(
         default = "schema_version_one",
         skip_serializing_if = "is_schema_version_one"
@@ -150,11 +137,9 @@ impl TopologySubgraphInfo {
     }
 }
 
-/// One internal edge within a subgraph; carries the structural endpoints
-/// plus a lane label (`data`, `manifest`, `status`, `terminal`, or a
-/// kind-declared extra; FLOWIP-128a D3). The field keeps its historical
-/// `role` name for serialization compatibility; it is a lane, not a D2
-/// member role.
+/// `SubgraphInternalEdge` is one edge between two members of a subgraph. Its `role` field holds
+/// the lane of the edge, such as `data`, `manifest`, `status`, `terminal` or a lane that the
+/// subgraph kind declares.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SubgraphInternalEdge {
@@ -195,10 +180,9 @@ impl CompositeBoundaryRef {
     }
 }
 
-/// `BoundarySpec` declares one input or one output of a composite, with its
-/// name, the member stage that holds it, the payload event types that cross it
-/// and whether it is the default. The list that holds it, `inputs` or
-/// `outputs`, gives its direction.
+/// `BoundarySpec` declares one input or one output of a composite, with its name and the member
+/// stage that holds it. It also declares the payload event types that cross it and whether it is
+/// the default. The list that holds it, `inputs` or `outputs`, gives its direction.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BoundarySpec {

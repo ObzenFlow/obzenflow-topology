@@ -5,10 +5,8 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use std::num::NonZeroU64;
 
-/// Build-resolved transport policy for one directed edge.
-///
-/// This describes the materialised plan, including implicit cycle tracking.
-/// It is independent of traffic, current credit balances, and metrics availability.
+/// `BackpressureInfo` is the backpressure policy that the flow build sets for one edge, with
+/// `Track` as the default for an edge inside a cycle. It does not change while the flow runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 pub enum BackpressureInfo {

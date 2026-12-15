@@ -7,13 +7,14 @@ use crate::types::{CompositeBoundaryRef, ContractInfo, EdgeTypingInfo};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
-/// Edge direction kind - preserves operator semantics (`|>` vs `<|`)
+/// `EdgeKind` is the kind of a `DirectedEdge`. Its `Display` text is the flow operator of
+/// that kind, `|>` or `<|`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
-    /// Forward data flow (a |> b)
+    /// `Forward` is an edge that carries events from `from` to `to`.
     Forward,
-    /// Backward data flow / backpressure (a <| b)
+    /// `Backward` is an edge that carries events from `from` back to `to`.
     Backward,
 }
 
@@ -26,20 +27,8 @@ impl std::fmt::Display for EdgeKind {
     }
 }
 
-/// Directed edge - explicit flow direction between stages.
-///
-/// Structural fields (`from`, `to`, `kind`) drive validation and traversal.
-/// `backpressure`, `contracts`, and `typing` are optional product annotations
-/// populated during flow build. `from_output` and `to_input` are the
-/// structural exception. `from_output` names the output of a composite that
-/// the edge leaves, and `to_input` names the input of a composite that the
-/// edge enters. Validation checks them against the graph cut, and runtime
-/// boundary classification reads them. Edge identity and traversal use only
-/// the physical triple.
-///
-/// Equality and hashing intentionally consider only the structural triple
-/// `(from, to, kind)`. Two edges with the same endpoints but different
-/// annotations are treated as the same edge for deduplication purposes.
+/// `DirectedEdge` is an edge from the stage `from` to the stage `to`.
+/// Two edges are equal, and have the same hash, when they have the same `from`, `to` and `kind`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct DirectedEdge {
@@ -47,16 +36,12 @@ pub struct DirectedEdge {
     pub to: StageId,
     pub kind: EdgeKind,
 
-    /// Resolved transport policy, present before the first event or metric.
-    /// Omitted when this edge has no backpressure plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backpressure: Option<crate::BackpressureInfo>,
 
-    /// Structural contracts attached to this edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contracts: Option<Vec<ContractInfo>>,
 
-    /// Derived per-edge payload typing projection (FLOWIP-114b).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing: Option<EdgeTypingInfo>,
 

@@ -2,72 +2,71 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Stage type classification for pipeline coordination
-//!
-//! This is the canonical StageType definition used throughout the system.
-//! It provides detailed classification to support proper pipeline coordination,
-//! lifecycle management, and safety validation.
+//! The `stage_type` module holds the kind and the connection role of a stage.
 
 use serde::{Deserialize, Serialize};
 
-/// Stage type classification for pipeline coordination
+/// `StageType` is the kind of a stage in a flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StageType {
-    /// Source that will eventually complete (e.g., file reader, bounded collection)
+    /// `FiniteSource` is a source that ends, such as a file reader.
     FiniteSource,
 
-    /// Source that runs indefinitely (e.g., network listener, message queue consumer)
+    /// `InfiniteSource` is a source that does not end by itself, such as a network listener.
     InfiniteSource,
 
-    /// Transforms input events to output events
+    /// `Transform` is a stage that transforms input events into output events.
     Transform,
 
-    /// Terminal stage that consumes events (e.g., database writer, API caller)
+    /// `Sink` is a terminal stage that consumes events, such as a database writer.
     Sink,
 
-    /// Stage that maintains internal state across events
+    /// `Stateful` is a stage that keeps internal state across events.
     Stateful,
 
-    /// Stage that joins events from multiple upstream sources
+    /// `Join` is a stage that joins events from more than one upstream stage.
     Join,
 
-    /// Stage that combines producers of one type under a framework strategy
+    /// `Merge` is a stage that combines upstream events of one type with a framework strategy.
     Merge,
 }
 
 impl StageType {
-    /// Check if this is a source that needs explicit start
+    /// `StageType::is_source` tells whether the stage type is a finite or an infinite source.
     pub fn is_source(&self) -> bool {
         matches!(self, StageType::FiniteSource | StageType::InfiniteSource)
     }
 
-    /// Check if this is a finite source
+    /// `StageType::is_finite_source` tells whether the stage type is `FiniteSource`.
     pub fn is_finite_source(&self) -> bool {
         matches!(self, StageType::FiniteSource)
     }
 
-    /// Check if this is an infinite source
+    /// `StageType::is_infinite_source` tells whether the stage type is `InfiniteSource`.
     pub fn is_infinite_source(&self) -> bool {
         matches!(self, StageType::InfiniteSource)
     }
 
-    /// Check if this stage generates events
+    /// `StageType::generates_events` tells whether the stage type generates events. It returns
+    /// `true` only for a source.
     pub fn generates_events(&self) -> bool {
         self.is_source()
     }
 
-    /// Check if this stage consumes events
+    /// `StageType::consumes_events` tells whether the stage type consumes events. It returns
+    /// `true` for each stage type that is not a source.
     pub fn consumes_events(&self) -> bool {
         !self.is_source()
     }
 
-    /// Check if this is a terminal stage
+    /// `StageType::is_terminal` tells whether the stage type is terminal. It returns `true` only
+    /// for `Sink`.
     pub fn is_terminal(&self) -> bool {
         matches!(self, StageType::Sink)
     }
 
-    /// Get a human-readable name for the stage type
+    /// `StageType::as_str` gives the snake case name of the stage type, as serde writes it.
     pub fn as_str(&self) -> &'static str {
         match self {
             StageType::FiniteSource => "finite_source",
@@ -87,15 +86,16 @@ impl std::fmt::Display for StageType {
     }
 }
 
-/// StageRole captures connection semantics (producer/processor/consumer)
+/// `StageRole` is the connection role of a stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StageRole {
-    /// Generates events only (Sources) - no incoming edges
+    /// `Producer` is the role of a source, with no incoming edges.
     Producer,
-    /// Consumes and produces (Transform/Stateful/Join) - both in/out edges allowed
+    /// `Processor` is the role of a stage that consumes and produces events, with incoming and
+    /// outgoing edges.
     Processor,
-    /// Consumes events only (Sinks) - no outgoing forward edges allowed
+    /// `Consumer` is the role of a sink, with no outgoing forward edges.
     Consumer,
 }
 
@@ -111,8 +111,8 @@ impl std::fmt::Display for StageRole {
 }
 
 impl StageType {
-    /// Get the connection role for this stage type.
-    /// Used for topology validation; distinct from runtime behavior.
+    /// `StageType::role` gives the connection role of the stage type. The topology validation
+    /// uses the role to check each edge.
     pub fn role(&self) -> StageRole {
         match self {
             StageType::FiniteSource | StageType::InfiniteSource => StageRole::Producer,

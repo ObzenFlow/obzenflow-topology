@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Checked, descriptive information about resolved middleware bindings.
-//! These records do not resolve configuration or grant execution authority.
+//! The `middleware` module holds checked records of the resolved middleware attachments of a
+//! stage. A record only describes an attachment, and it does not resolve configuration or control
+//! execution.
 
 mod key;
 mod settings;
@@ -33,7 +34,8 @@ impl MiddlewareInfoError {
     }
 }
 
-/// Membership order has no execution meaning. Keys are unique within a topology.
+/// `MiddlewareInfo` is the list of middleware attachments of one stage, in an order that has no
+/// meaning for execution. Each attachment key is unique in the topology.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MiddlewareInfo {
     pub attachments: Vec<MiddlewareAttachmentInfo>,
@@ -75,7 +77,8 @@ impl<'de> Deserialize<'de> for MiddlewareInfo {
     }
 }
 
-/// One resolved binding. Expanded observers retain site and label for logical grouping.
+/// `MiddlewareAttachmentInfo` is one resolved middleware attachment. The attachments of one
+/// observer, one for each operation, have the same `label` and `authored_site`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MiddlewareAttachmentInfo {
@@ -92,7 +95,9 @@ impl MiddlewareAttachmentInfo {
     }
 }
 
-/// The family discriminant. Every family carries the same settings record.
+/// `MiddlewareDetailsInfo` is the family of a middleware attachment, with the settings of the
+/// attachment. The setting keys of a retry, rate limiter or circuit breaker are under its family
+/// prefix, such as `middleware.retry.`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "info", rename_all = "snake_case")]
 pub enum MiddlewareDetailsInfo {
@@ -158,7 +163,9 @@ impl MiddlewareDetailsInfo {
         }
     }
 
-    /// Place already-resolved rows under their family, without resolving precedence.
+    /// `MiddlewareDetailsInfo::try_from_settings` builds the details of a family from resolved
+    /// settings. It fails when a setting key is not under the family prefix, or when a custom
+    /// name is empty.
     pub fn try_from_settings(
         family: MiddlewareFamily,
         settings: MiddlewareSettingsInfo,

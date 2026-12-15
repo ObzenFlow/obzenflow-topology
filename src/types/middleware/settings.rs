@@ -14,8 +14,8 @@ pub struct ResolvedSettingInfo<T> {
     pub provenance: SettingProvenanceInfo,
 }
 
-/// Winning candidate provenance, distinct from the attachment's application point.
-/// Source and scope retain their open wire vocabularies, including future spellings.
+/// `SettingProvenanceInfo` tells where the configuration value of a setting comes from. The
+/// `source` and the `scope` can be any text that is not empty.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SettingProvenanceInfo {
     pub source: String,
@@ -89,7 +89,7 @@ impl<'de> Deserialize<'de> for SettingSubject {
     }
 }
 
-/// Scalar setting value. Nested objects/arrays and raw secret values are not a wire escape hatch.
+/// `SettingValueInfo` is the scalar value of a setting. A secret setting has the value `Redacted`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
@@ -105,8 +105,8 @@ pub enum SettingValueInfo {
     Redacted,
 }
 
-/// One setting row with the text its middleware writes for it. An automatic row has no
-/// resolved value.
+/// `MiddlewareSettingInfo` is one setting of a middleware attachment, with its display text. An
+/// `Automatic` setting has no resolved value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MiddlewareSettingInfo {
     Active {
@@ -210,8 +210,9 @@ impl<'de> Deserialize<'de> for MiddlewareSettingInfo {
     }
 }
 
-/// One attachment's settings keyed by canonical path, with the summary its middleware
-/// writes for the canvas.
+/// `MiddlewareSettingsInfo` is the settings of one attachment by key, with an optional summary
+/// that the middleware writes. No key, display text or summary is empty, and each `F64` value is
+/// finite.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MiddlewareSettingsInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -265,7 +266,6 @@ pub(super) fn nonempty(field: &str, value: &str) -> Result<(), MiddlewareInfoErr
     }
 }
 
-/// Called only for present optional fields. Missing is allowed; explicit null is not.
 fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {

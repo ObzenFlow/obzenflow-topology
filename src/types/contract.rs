@@ -2,24 +2,15 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Edge contract annotation.
-//!
-//! Identifies a structural contract attached to a directed edge (e.g.
-//! `TransportContract`, `SourceContract`). The contract config remains an
-//! opaque JSON value because contract types are defined outside the
-//! topology crate; the canonical model only needs the name and an optional
-//! serialised configuration blob for clients to inspect.
+//! The `contract` module holds the contracts of directed edges.
 
 use serde::{Deserialize, Serialize};
 
-/// One contract attached to a directed edge.
+/// `ContractInfo` is one contract of a directed edge, such as `TransportContract`. The optional
+/// configuration is the JSON output of the contract type, and the topology does not read it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ContractInfo {
-    /// Contract name (e.g. `"TransportContract"`).
     pub name: String,
-    /// Optional opaque configuration blob. Contract types are defined
-    /// outside the topology crate; this value is the contract's own
-    /// `Serialize` output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<serde_json::Value>,
 }

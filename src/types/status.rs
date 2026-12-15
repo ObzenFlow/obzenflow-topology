@@ -2,15 +2,11 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Stage runtime status annotation.
-//!
-//! Coarse runtime state for a stage. The canonical topology carries this
-//! as an optional annotation so clients can render basic lifecycle state
-//! without an additional endpoint. It is not a substitute for live metrics.
+//! The `status` module holds the lifecycle state of a stage.
 
 use serde::{Deserialize, Serialize};
 
-/// Coarse runtime lifecycle state for a stage.
+/// `StageStatus` is the lifecycle state of a stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StageStatus {

@@ -2,23 +2,14 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Authoring-time stage and edge type contracts (FLOWIP-114b).
-//!
-//! Stage typing captures the declared input/output (and join leg) types for
-//! a stage. Edge typing is a per-edge projection that names which payload
-//! type flows across one connection, derived from the surrounding stage
-//! contracts and topology metadata.
-//!
-//! These types are structural authoring metadata. They are read by clients
-//! (Studio, UI) but are ignored by graph validation and traversal.
+//! The `typing` module holds the declared types of stages and edges. The topology validation and
+//! traversal do not read these types.
 
 use serde::{Deserialize, Serialize};
 
-/// Three-way model for declared type positions.
-///
-/// `Unspecified` means no contract was declared. `Exact` carries the raw
-/// captured type identifier (from `stringify!($ty)` or `type_name::<T>()`).
-/// `Mixed` names each of the types that can flow through this position.
+/// `TypeHintInfo` is the declared type at one position, such as the input of a stage or the
+/// payload of an edge. It is `Unspecified` when there is no declaration, `Exact` for one raw type
+/// name or `Mixed` for a set of type names.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TypeHintInfo {
@@ -44,12 +35,12 @@ pub fn display_type_set<S: AsRef<str>>(names: &[S]) -> Option<String> {
 }
 
 impl TypeHintInfo {
-    /// Convenience constructor for an exact type hint.
+    /// `TypeHintInfo::exact` builds a hint for one exact type.
     pub fn exact(name: impl Into<String>) -> Self {
         Self::Exact { name: name.into() }
     }
 
-    /// Convenience constructor for a hint naming several types.
+    /// `TypeHintInfo::mixed` builds a hint for a set of types.
     pub fn mixed<I>(names: I) -> Self
     where
         I: IntoIterator,
@@ -60,15 +51,9 @@ impl TypeHintInfo {
         }
     }
 
-    /// Render the raw type name for UI display.
-    ///
-    /// Strips Rust path qualifiers (`crate::module::Type` -> `Type`), including
-    /// inside generics. Multiple types render as `{ A | B }`. Qualified
-    /// names distinguish members with the same short name.
-    ///
-    /// This is the conservative v0.5 formatter. Studio overlay feedback may
-    /// drive future refinement; clients must treat the result as render-only
-    /// and never compare it for compatibility.
+    /// `TypeHintInfo::display_name` gives the type name for display, with no module paths, or a
+    /// set of types as `{ A | B }`. A member of a set keeps its module path when another member
+    /// has the same short name.
     pub fn display_name(&self) -> Option<String> {
         match self {
             TypeHintInfo::Exact { name } => Some(format_display_name(name)),
@@ -105,13 +90,8 @@ impl TypeHintInfo {
     }
 }
 
-/// Authoring-time stage typing contract (FLOWIP-114b).
-///
-/// All positions default to `Unspecified` for stages that did not declare a
-/// type at the relevant slot. Sources only fill `output_type`; sinks only
-/// fill `input_type`; transforms/stateful fill `input_type` and
-/// `output_type`; joins fill `reference_type`, `stream_type`, and
-/// `output_type`.
+/// `StageTypingInfo` is the typing contract of a stage, with one `TypeHintInfo` at each position.
+/// A position that the stage does not declare is `Unspecified`, such as the input of a source.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageTypingInfo {
     pub input_type: TypeHintInfo,
@@ -126,7 +106,7 @@ pub struct StageTypingInfo {
 }
 
 impl StageTypingInfo {
-    /// All positions `Unspecified`, not a placeholder.
+    /// `StageTypingInfo::empty` builds a contract with no declared types and no placeholder.
     pub fn empty() -> Self {
         Self {
             input_type: TypeHintInfo::Unspecified,
@@ -141,11 +121,8 @@ impl StageTypingInfo {
     }
 }
 
-/// Per-edge payload typing projection (FLOWIP-114b).
-///
-/// Built at flow-build time from the surrounding stage contracts and
-/// topology role information. The endpoint serves it as-is; clients label
-/// edges with `payload_type` and key colour/role on `role`.
+/// `EdgeTypingInfo` is the payload type of one edge. `Topology::derive_edge_typings` derives it
+/// from the typing contracts and the join metadata of the stages.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EdgeTypingInfo {
     pub role: EdgeTypingRole,
@@ -167,7 +144,8 @@ impl EdgeTypingInfo {
     }
 }
 
-/// Role of an edge within a typed stage's input space.
+/// `EdgeTypingRole` is the input of the downstream stage that an edge enters, such as the stream
+/// input of a join.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeTypingRole {
@@ -176,11 +154,8 @@ pub enum EdgeTypingRole {
     Stream,
 }
 
-/// Which contract slot the edge label was projected from.
-///
-/// Clients use this to disambiguate why a particular type appears on the
-/// edge (e.g., it was derived from the upstream stage's `output_type` vs.
-/// the downstream stage's `reference_type`).
+/// `EdgeTypingLabelSource` is the contract position that gives the payload type of an edge, such
+/// as the output of the upstream stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeTypingLabelSource {
@@ -190,13 +165,6 @@ pub enum EdgeTypingLabelSource {
     DownstreamStreamType,
 }
 
-/// Render a captured Rust type name for UI display.
-///
-/// Strips Rust path qualifiers (`crate::module::Type` -> `Type`) so
-/// fully qualified `type_name::<T>()` strings collapse to the same form
-/// `stringify!($ty)` would produce. PascalCase type names are kept
-/// intact — splitting them on word boundaries makes tooltips
-/// unrecognisable against the underlying source code.
 fn format_display_name(name: &str) -> String {
     strip_rust_path_qualifiers(name)
 }
@@ -239,8 +207,6 @@ mod tests {
 
     #[test]
     fn display_name_preserves_pascal_case() {
-        // Programmer-recognisable PascalCase is kept intact so the
-        // tooltip text matches the source-code spelling.
         let hint = TypeHintInfo::exact("EnrichedOrderWithPromo");
         assert_eq!(
             hint.display_name().as_deref(),
@@ -256,8 +222,6 @@ mod tests {
 
     #[test]
     fn display_name_preserves_acronyms() {
-        // Acronyms stay glued to neighbouring words; no synthesised
-        // space splits.
         let hint = TypeHintInfo::exact("HTTPRequest");
         assert_eq!(hint.display_name().as_deref(), Some("HTTPRequest"));
     }
@@ -328,7 +292,6 @@ mod tests {
         };
 
         let json = serde_json::to_string(&info).unwrap();
-        // placeholder_message must be omitted when None.
         assert!(!json.contains("placeholder_message"));
         let back: StageTypingInfo = serde_json::from_str(&json).unwrap();
         assert_eq!(back, info);

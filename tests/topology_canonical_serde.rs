@@ -2,19 +2,6 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Round-trip serde and structural-vs-annotation isolation tests for the
-//! canonical `Topology` (FLOWIP-114b).
-//!
-//! These tests prove two invariants:
-//!
-//! 1. The canonical `Topology` round-trips through serde with both an empty
-//!    annotation set and a fully populated annotation set. Caches are
-//!    rebuilt by `Deserialize`.
-//! 2. Graph algorithms (validation, SCC, fingerprint) read only the
-//!    structural fields. Two topologies with identical structural graphs
-//!    but different annotations produce identical fingerprints and pass
-//!    validation identically.
-
 use obzenflow_topology::{
     BoundarySpec, CompositeBoundaryRef, ContractInfo, DirectedEdge, EdgeTypingInfo,
     EdgeTypingLabelSource, EdgeTypingRole, JoinMetadataInfo, MiddlewareAttachmentInfo,
@@ -118,7 +105,6 @@ fn topology_round_trips_with_full_annotations() {
         .find(|id| topology.stage_name(*id) == Some("promo_enriched"))
         .unwrap();
 
-    // Annotate the join stage with a full set of optional fields.
     let mut join_info = topology.stage_info(join_id).cloned().unwrap();
     join_info = join_info
         .with_status(StageStatus::Running)
@@ -180,7 +166,6 @@ fn topology_round_trips_with_full_annotations() {
             false,
         ));
 
-    // Annotate the stream-to-join edge with typing + a contract.
     let mut edges: Vec<DirectedEdge> = topology
         .edges()
         .iter()
@@ -243,7 +228,6 @@ fn topology_round_trips_with_full_annotations() {
     let json = serde_json::to_string(&annotated).expect("serialise");
     let restored: Topology = serde_json::from_str(&json).expect("deserialise");
 
-    // Top-level annotations preserved.
     assert_eq!(
         restored.flow_name_annotation(),
         Some("promo_enrichment_flow")
@@ -251,7 +235,6 @@ fn topology_round_trips_with_full_annotations() {
     assert_eq!(restored.api_version(), Some("0.5"));
     assert_eq!(restored.subgraphs(), subgraph_registry.as_slice());
 
-    // Stage-level annotations preserved on the join stage.
     let join_back = restored.stage_info(join_id).expect("join restored");
     assert_eq!(join_back.status, Some(StageStatus::Running));
     assert!(join_back.is_cycle_member.is_some());
@@ -282,7 +265,6 @@ fn topology_round_trips_with_full_annotations() {
     let subgraph = join_back.subgraph.as_ref().expect("subgraph membership");
     assert_eq!(subgraph.subgraph_id, "ai_map_reduce:digest");
 
-    // Edge-level annotations preserved.
     let stream_edge = restored
         .edges()
         .iter()
@@ -314,10 +296,6 @@ fn topology_round_trips_with_full_annotations() {
         TypeHintInfo::exact("Promotion")
     );
 
-    // Caches were rebuilt: structural fingerprint of the deserialised
-    // topology matches the original (annotated) topology, proving that
-    // annotations do not contribute to structural identity and that
-    // SCC/adjacency caches are reconstructed faithfully on deserialise.
     assert_eq!(
         restored.topology_fingerprint(),
         annotated.topology_fingerprint()
@@ -330,8 +308,6 @@ fn structural_algorithms_ignore_annotations() {
     let bare_fingerprint = bare.topology_fingerprint();
     let bare_metrics = bare.metrics();
 
-    // Build a sister topology with identical structure but every stage and
-    // edge annotated.
     let stages: Vec<StageInfo> = bare
         .stages()
         .cloned()
@@ -366,10 +342,8 @@ fn structural_algorithms_ignore_annotations() {
 
     let annotated = Topology::new_unvalidated(stages, edges).expect("annotated");
 
-    // Fingerprint identical: annotations do not contribute.
     assert_eq!(annotated.topology_fingerprint(), bare_fingerprint);
 
-    // Metrics identical: graph shape unchanged.
     let annotated_metrics = annotated.metrics();
     assert_eq!(annotated_metrics.num_stages, bare_metrics.num_stages);
     assert_eq!(annotated_metrics.num_edges, bare_metrics.num_edges);
@@ -379,7 +353,6 @@ fn structural_algorithms_ignore_annotations() {
     assert_eq!(annotated_metrics.max_fan_out, bare_metrics.max_fan_out);
     assert_eq!(annotated_metrics.max_depth, bare_metrics.max_depth);
 
-    // SCC computation: neither has cycles, both report no cycle members.
     for stage in annotated.stages() {
         assert!(!annotated.is_in_cycle(stage.id));
         assert!(annotated.scc_id(stage.id).is_none());
@@ -399,12 +372,9 @@ fn populate_derived_stage_annotations_sets_role_and_cycle_membership() {
 fn topology_wire_omits_default_annotations() {
     let topology = build_minimal_topology();
     let json = serde_json::to_string(&topology).expect("serialise");
-    // Optional top-level annotations are skipped when None.
     assert!(!json.contains("flow_name"));
     assert!(!json.contains("api_version"));
-    // Subgraphs always emits as []; assert the empty array is present.
     assert!(json.contains("\"subgraphs\":[]"));
-    // Stage annotations are skipped when None.
     assert!(!json.contains("\"status\""));
     assert!(!json.contains("\"role\""));
     assert!(!json.contains("\"typing\""));
@@ -543,7 +513,6 @@ fn flow_name_prefers_annotation_over_derived() {
     assert_eq!(topology.flow_name(), "custom_flow");
 
     let unannotated = build_minimal_topology();
-    // Falls back to "<source>_flow" because there is one source.
     assert!(unannotated.flow_name().ends_with("_flow"));
     assert_ne!(unannotated.flow_name(), "custom_flow");
 }

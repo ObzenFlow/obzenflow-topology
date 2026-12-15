@@ -9,56 +9,42 @@ use crate::types::{
 };
 use serde::{Deserialize, Serialize};
 
-/// Canonical stage record carried by the topology document.
-///
-/// Structural fields (`id`, `name`, `stage_type`) drive validation, SCC
-/// computation, and traversal. The remaining fields are optional
-/// annotations that ObzenFlow populates during flow build (FLOWIP-114b);
-/// graph algorithms must not depend on them. A stage can omit all annotations.
+/// `StageInfo` describes one stage in a topology. Each field other than `id`, `name` and
+/// `stage_type` is an optional annotation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct StageInfo {
     pub id: StageId,
-    /// Human-readable name (for debugging/logging/UI)
     pub name: String,
-    /// Semantic stage type used for validation and runtime coordination
     pub stage_type: StageType,
 
-    /// Coarse runtime lifecycle state (FLOWIP-059).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<StageStatus>,
 
-    /// Connection role derived from `stage_type` at flow build time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<StageRole>,
 
-    /// Whether the stage participates in a cycle (Tarjan SCC). Cached
-    /// during topology construction.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_cycle_member: Option<bool>,
 
-    /// Checked descriptive information about resolved middleware bindings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub middleware: Option<MiddlewareInfo>,
 
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ports: Vec<ExternalPortInfo>,
 
-    /// Catalog/stream source classification for join stages (FLOWIP-082i).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub join_metadata: Option<JoinMetadataInfo>,
 
-    /// Authoring-time stage type contracts (FLOWIP-114b).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing: Option<StageTypingInfo>,
 
-    /// Logical subgraph membership (FLOWIP-086z-part-2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subgraph: Option<StageSubgraphMembership>,
 }
 
 impl StageInfo {
-    /// Construct with all annotation fields unset.
+    /// `StageInfo::new` builds a `StageInfo` with no annotations.
     pub fn new(id: StageId, name: impl Into<String>, stage_type: StageType) -> Self {
         Self {
             id,
@@ -75,7 +61,7 @@ impl StageInfo {
         }
     }
 
-    /// Create with auto-generated name and all annotations unset.
+    /// `StageInfo::auto_named` builds a `StageInfo` with the name `stage_{id}` and no annotations.
     pub fn auto_named(id: StageId, stage_type: StageType) -> Self {
         Self::new(id, format!("stage_{id}"), stage_type)
     }

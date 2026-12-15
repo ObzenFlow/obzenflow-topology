@@ -7,7 +7,7 @@ use crate::topology::DirectedEdge;
 use crate::topology::Topology;
 use crate::validation::TopologyError;
 
-/// Builder for constructing pipeline topologies
+/// `TopologyBuilder` builds a `Topology` from stages and edges.
 pub struct TopologyBuilder {
     stages: Vec<StageInfo>,
     edges: Vec<DirectedEdge>,
@@ -23,8 +23,9 @@ impl TopologyBuilder {
         }
     }
 
-    /// Production API: Add a stage with an explicit StageId
-    /// Use this when you have IDs from the application layer
+    /// `TopologyBuilder::add_stage_with_id` adds a stage with the id `id` and makes it the
+    /// current stage. When the builder already has a current stage, it also adds a forward
+    /// edge from that stage to the new stage.
     pub fn add_stage_with_id(
         &mut self,
         id: StageId,
@@ -38,7 +39,6 @@ impl TopologyBuilder {
 
         self.stages.push(info);
 
-        // If there's a current stage, create an edge from it to this new stage
         if let Some(from) = self.current_stage {
             self.edges.push(DirectedEdge::new(
                 from,
@@ -51,8 +51,8 @@ impl TopologyBuilder {
         id
     }
 
-    /// Convenience API: Add a stage with a deterministic generated ID
-    /// No RNG required - uses a simple counter for ID generation
+    /// `TopologyBuilder::add_stage` calls `TopologyBuilder::add_stage_with_id` with the next id
+    /// from a global counter and the stage type `StageType::Transform`.
     pub fn add_stage(&mut self, name: Option<String>) -> StageId {
         use once_cell::sync::Lazy;
         use std::sync::Mutex;
@@ -62,11 +62,10 @@ impl TopologyBuilder {
         *counter += 1;
 
         let id = StageId::from_bytes((*counter).to_be_bytes());
-        // Default to a generic transform stage type for test-only APIs
         self.add_stage_with_id(id, name, crate::types::StageType::Transform)
     }
 
-    /// Add an explicit forward edge between stages
+    /// `TopologyBuilder::add_edge` adds a forward edge from `from` to `to`.
     pub fn add_edge(&mut self, from: StageId, to: StageId) {
         self.edges.push(DirectedEdge::new(
             from,
@@ -75,7 +74,7 @@ impl TopologyBuilder {
         ));
     }
 
-    /// Add an explicit edge with a specific kind (Forward or Backward)
+    /// `TopologyBuilder::add_edge_with_kind` adds an edge of the kind `kind` from `from` to `to`.
     pub fn add_edge_with_kind(
         &mut self,
         from: StageId,
@@ -85,7 +84,7 @@ impl TopologyBuilder {
         self.edges.push(DirectedEdge::new(from, to, kind));
     }
 
-    /// Add an explicit backward edge between stages (for backflow/retry patterns)
+    /// `TopologyBuilder::add_backward_edge` adds a backward edge from `from` to `to`.
     pub fn add_backward_edge(&mut self, from: StageId, to: StageId) {
         self.edges.push(DirectedEdge::new(
             from,
@@ -94,25 +93,23 @@ impl TopologyBuilder {
         ));
     }
 
-    /// Set the current stage (for chaining)
+    /// `TopologyBuilder::set_current` sets the current stage to `stage`.
     pub fn set_current(&mut self, stage: StageId) {
         self.current_stage = Some(stage);
     }
 
-    /// Reset current stage (for building separate chains)
+    /// `TopologyBuilder::reset_current` leaves the builder with no current stage.
     pub fn reset_current(&mut self) {
         self.current_stage = None;
     }
 
-    /// Build the topology with full validation (structural + semantic + reachability)
+    /// `TopologyBuilder::build` builds the `Topology` and checks it at `ValidationLevel::Full`.
     pub fn build(self) -> Result<Topology, TopologyError> {
         Topology::new(self.stages, self.edges)
     }
 
-    /// Build the topology with structural validation only (no semantic checks)
-    ///
-    /// Use this for UI workflows that need to construct intermediate, invalid graphs
-    /// and validate on demand.
+    /// `TopologyBuilder::build_unchecked` builds the `Topology` and checks it only at
+    /// `ValidationLevel::Structural`.
     pub fn build_unchecked(self) -> Result<Topology, TopologyError> {
         Topology::new_unvalidated(self.stages, self.edges)
     }
@@ -127,21 +124,17 @@ impl Default for TopologyBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    // Tests can use StageId::new() because dev-dependencies have gen feature
 
     #[test]
     fn test_builder_chaining() {
         let mut builder = TopologyBuilder::new();
 
-        // Build a simple chain using test-only add_stage
         let s1 = builder.add_stage(Some("stage1".to_string()));
         let s2 = builder.add_stage(Some("stage2".to_string()));
         let s3 = builder.add_stage(Some("stage3".to_string()));
 
-        // Use build_unchecked since we're testing structural chaining, not semantic validation
         let topology = builder.build_unchecked().unwrap();
 
-        // Verify chain: s1 -> s2 -> s3
         assert_eq!(topology.downstream_stages(s1), &[s2]);
         assert_eq!(topology.downstream_stages(s2), &[s3]);
         assert_eq!(topology.upstream_stages(s3), &[s2]);
@@ -151,23 +144,18 @@ mod tests {
     fn test_builder_fan_in() {
         let mut builder = TopologyBuilder::new();
 
-        // Create two sources using test-only add_stage
         let source1 = builder.add_stage(Some("source1".to_string()));
         builder.reset_current();
         let source2 = builder.add_stage(Some("source2".to_string()));
         builder.reset_current();
 
-        // Create a merger
         let merger = builder.add_stage(Some("merger".to_string()));
 
-        // Connect both sources to merger
         builder.add_edge(source1, merger);
         builder.add_edge(source2, merger);
 
-        // Use build_unchecked since we're testing structural fan-in, not semantic validation
         let topology = builder.build_unchecked().unwrap();
 
-        // Verify fan-in
         let upstream = topology.upstream_stages(merger);
         assert_eq!(upstream.len(), 2);
         assert!(upstream.contains(&source1));

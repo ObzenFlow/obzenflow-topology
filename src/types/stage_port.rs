@@ -28,9 +28,9 @@ impl ExternalPortInfo {
     }
 }
 
-/// `SystemAddress` tells where a system does its work. It is a file, a database table, a
-/// method and route of the run's web host, the scheme, host and port of a server, or a model
-/// at a configured endpoint.
+/// `SystemAddress` tells where a system does its work. It is a file, a database table, or a
+/// method and route of the run's web host. It can also be the scheme, host and port of a server,
+/// or a model at a configured endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SystemAddress {

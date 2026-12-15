@@ -7,7 +7,7 @@ use crate::topology::{DirectedEdge, EdgeKind};
 use crate::types::{StageRole, StageType};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-/// Result type for topology validation operations
+/// `ValidationResult` is a `Result` with `TopologyError` as its error type.
 pub type ValidationResult<T> = Result<T, TopologyError>;
 
 #[derive(Debug, thiserror::Error)]
@@ -84,7 +84,6 @@ pub enum TopologyError {
     UnproductiveStages { stages: Vec<StageId> },
 }
 
-/// Validate a single connection based on StageRole + EdgeKind
 pub fn validate_connection_semantics(
     from: &StageInfo,
     to: &StageInfo,
@@ -96,17 +95,14 @@ pub fn validate_connection_semantics(
     let to_role = to.stage_type.role();
 
     match (from_role, to_role, kind) {
-        // Forward connections (|>)
         (Producer, Processor, EdgeKind::Forward) => Ok(()),
         (Producer, Consumer, EdgeKind::Forward) => Ok(()),
         (Processor, Processor, EdgeKind::Forward) => Ok(()),
         (Processor, Consumer, EdgeKind::Forward) => Ok(()),
 
-        // Backward connections (<|) for FLOWIP-082 cycles and retry patterns
         (Processor, Processor, EdgeKind::Backward) => Ok(()),
         (Consumer, Processor, EdgeKind::Backward) => Ok(()),
 
-        // Explicit invalid backward combinations for clarity
         (Processor, Producer, EdgeKind::Backward) => Err(TopologyError::InvalidConnection {
             from: from.id,
             from_name: from.name.clone(),
@@ -146,7 +142,6 @@ pub fn validate_connection_semantics(
                 .into(),
         }),
 
-        // Invalid: producers can't consume via backflow
         (Producer, _, EdgeKind::Backward) => Err(TopologyError::InvalidConnection {
             from: from.id,
             from_name: from.name.clone(),
@@ -160,7 +155,6 @@ pub fn validate_connection_semantics(
             reason: "Producers (sources) cannot consume data via <| operator".into(),
         }),
 
-        // Invalid: can't pipe into a producer via forward edges
         (_, Producer, EdgeKind::Forward) => Err(TopologyError::InvalidConnection {
             from: from.id,
             from_name: from.name.clone(),
@@ -174,7 +168,6 @@ pub fn validate_connection_semantics(
             reason: "Cannot pipe data into a producer (source)".into(),
         }),
 
-        // Invalid: consumers can't produce forward edges
         (Consumer, _, EdgeKind::Forward) => Err(TopologyError::InvalidConnection {
             from: from.id,
             from_name: from.name.clone(),
@@ -188,7 +181,6 @@ pub fn validate_connection_semantics(
             reason: "Consumers (sinks) cannot produce data via |> operator".into(),
         }),
 
-        // All other combinations are invalid
         _ => Err(TopologyError::InvalidConnection {
             from: from.id,
             from_name: from.name.clone(),
@@ -210,8 +202,6 @@ pub fn validate_connection_semantics(
 pub(crate) fn validate_stage_annotations<'a>(
     stages: impl Iterator<Item = &'a StageInfo>,
 ) -> ValidationResult<()> {
-    // Binding identity belongs to the whole topology, including bindings on
-    // different stages. Validate before any consumer builds a keyed index.
     let mut attachment_keys = HashSet::new();
     for stage in stages {
         crate::types::validate_ports(&stage.ports).map_err(|reason| {
@@ -239,7 +229,8 @@ pub(crate) fn validate_stage_annotations<'a>(
     Ok(())
 }
 
-/// Validate structural aspects of edges and adjacency (endpoints, duplicates, self-cycles, disconnected)
+/// `validate_edges_and_structure` checks the ports and the middleware of the stages. It returns an
+/// error for an edge with an unknown stage, a duplicate edge, a self-cycle or a disconnected stage.
 pub fn validate_edges_and_structure(
     stages: &HashMap<StageId, StageInfo>,
     edges: &[DirectedEdge],
@@ -249,7 +240,6 @@ pub fn validate_edges_and_structure(
     let mut upstream: HashMap<StageId, HashSet<StageId>> = HashMap::new();
 
     for edge in edges {
-        // Validate edge references valid stages
         if !stages.contains_key(&edge.from) {
             return Err(TopologyError::InvalidEdge {
                 from: edge.from,
@@ -265,7 +255,6 @@ pub fn validate_edges_and_structure(
             });
         }
 
-        // Check for duplicate edges
         if let Some(existing) = downstream.get(&edge.from) {
             if existing.contains(&edge.to) {
                 return Err(TopologyError::DuplicateEdge {
@@ -279,7 +268,6 @@ pub fn validate_edges_and_structure(
         upstream.entry(edge.to).or_default().insert(edge.from);
     }
 
-    // Self-cycles are forbidden
     for edge in edges {
         if edge.from == edge.to {
             let stage_name = stages
@@ -290,7 +278,6 @@ pub fn validate_edges_and_structure(
         }
     }
 
-    // Detect disconnected components
     if let Some(disconnected) = find_disconnected_stages(stages, &downstream, &upstream) {
         return Err(TopologyError::DisconnectedStages {
             stages: disconnected,
@@ -300,7 +287,8 @@ pub fn validate_edges_and_structure(
     Ok(())
 }
 
-/// Validate all edges semantically (StageRole + EdgeKind)
+/// `validate_all_connections` checks each edge, and returns an error when the roles of its stages
+/// do not allow its `EdgeKind`. It panics when `stages` does not contain an endpoint of an edge.
 pub fn validate_all_connections(
     stages: &HashMap<StageId, StageInfo>,
     edges: &[DirectedEdge],
@@ -317,12 +305,12 @@ pub fn validate_all_connections(
     Ok(())
 }
 
-/// Validate structural topology constraints (sources, sinks, reachability)
+/// `validate_topology_structure` checks that the topology has a producer stage and a consumer
+/// stage. It returns an error for a stage with no path from a producer or no path to a consumer.
 pub fn validate_topology_structure(
     stages: &HashMap<StageId, StageInfo>,
     downstream: &HashMap<StageId, HashSet<StageId>>,
 ) -> ValidationResult<()> {
-    // Identify semantic sources and sinks
     let mut sources = Vec::new();
     let mut sinks = Vec::new();
     for (id, info) in stages {
@@ -342,7 +330,6 @@ pub fn validate_topology_structure(
         return Err(TopologyError::NoSinks);
     }
 
-    // Reachability from any Producer
     let mut reachable_from_sources = HashSet::new();
     for source in &sources {
         dfs_mark_reachable(*source, downstream, &mut reachable_from_sources);
@@ -359,7 +346,6 @@ pub fn validate_topology_structure(
         });
     }
 
-    // Reachability to any Consumer
     let mut reachable_to_sinks: HashMap<StageId, bool> = HashMap::new();
     for id in stages.keys() {
         let mut seen = HashSet::new();
@@ -396,7 +382,8 @@ pub fn validate_topology_structure(
     Ok(())
 }
 
-/// Compute strongly connected components using Tarjan's algorithm (FLOWIP-082g)
+/// `compute_sccs` gives each strongly connected component that contains a cycle. It finds the
+/// components with Tarjan's algorithm.
 pub fn compute_sccs<T>(
     stages: &HashMap<StageId, T>,
     downstream: &HashMap<StageId, HashSet<StageId>>,
@@ -452,7 +439,6 @@ pub fn compute_sccs<T>(
                     break;
                 }
             }
-            // Only include SCCs that are actual cycles (more than 1 node or self-loop)
             if scc.len() > 1
                 || (scc.len() == 1 && downstream.get(&v).map(|s| s.contains(&v)).unwrap_or(false))
             {
@@ -479,12 +465,12 @@ pub fn compute_sccs<T>(
     sccs
 }
 
-/// Validate that the topology is acyclic using Kahn's algorithm
+/// `validate_acyclic` checks that the graph has no cycle, and returns an error that names one cycle
+/// when it finds one.
 pub fn validate_acyclic<T>(
     stages: &HashMap<StageId, T>,
     downstream: &HashMap<StageId, HashSet<StageId>>,
 ) -> Result<(), TopologyError> {
-    // Calculate in-degrees
     let mut in_degree: HashMap<StageId, usize> = HashMap::new();
     for &stage_id in stages.keys() {
         in_degree.entry(stage_id).or_insert(0);
@@ -496,7 +482,6 @@ pub fn validate_acyclic<T>(
         }
     }
 
-    // Find all nodes with no incoming edges
     let mut queue: VecDeque<StageId> = in_degree
         .iter()
         .filter(|(_, &deg)| deg == 0)
@@ -510,7 +495,6 @@ pub fn validate_acyclic<T>(
         visited += 1;
         topo_order.push(stage);
 
-        // For each neighbor of the current stage
         if let Some(neighbors) = downstream.get(&stage) {
             for &neighbor in neighbors {
                 let degree = in_degree.get_mut(&neighbor).unwrap();
@@ -524,19 +508,16 @@ pub fn validate_acyclic<T>(
     }
 
     if visited != stages.len() {
-        // Find a cycle for better error reporting
         let remaining: HashSet<StageId> = stages
             .keys()
             .filter(|id| !topo_order.contains(id))
             .copied()
             .collect();
 
-        // Try to find a specific cycle
         if let Some(cycle) = find_cycle(&remaining, downstream) {
             return Err(TopologyError::CycleDetected { stages: cycle });
         }
 
-        // Shouldn't happen, but provide fallback error
         return Err(TopologyError::CycleDetected {
             stages: remaining.into_iter().collect(),
         });
@@ -545,7 +526,6 @@ pub fn validate_acyclic<T>(
     Ok(())
 }
 
-/// Find a cycle in the graph starting from the given nodes
 fn find_cycle(
     nodes: &HashSet<StageId>,
     downstream: &HashMap<StageId, HashSet<StageId>>,
@@ -588,10 +568,9 @@ fn dfs_find_cycle(
                     return Some(cycle);
                 }
             } else if rec_stack.contains(&neighbor) {
-                // Found a cycle! Extract it from the path
                 let cycle_start = path.iter().position(|&n| n == neighbor).unwrap();
                 let mut cycle = path[cycle_start..].to_vec();
-                cycle.push(neighbor); // Close the cycle
+                cycle.push(neighbor);
                 return Some(cycle);
             }
         }
@@ -602,19 +581,15 @@ fn dfs_find_cycle(
     None
 }
 
-/// Find disconnected stages in the topology
+/// `find_disconnected_stages` gives each stage with no upstream stage and no downstream stage, or
+/// `None` when there is no such stage.
 pub fn find_disconnected_stages<T>(
     stages: &HashMap<StageId, T>,
     downstream: &HashMap<StageId, HashSet<StageId>>,
     upstream: &HashMap<StageId, HashSet<StageId>>,
 ) -> Option<Vec<StageId>> {
-    // A stage is disconnected if:
-    // 1. It has no connections (isolated), OR
-    // 2. It's not reachable from any source that has outgoing edges
-
     let mut disconnected = Vec::new();
 
-    // First, find isolated stages (no incoming or outgoing edges)
     for &stage_id in stages.keys() {
         let has_incoming = upstream
             .get(&stage_id)
@@ -630,10 +605,8 @@ pub fn find_disconnected_stages<T>(
         }
     }
 
-    // For non-isolated stages, check reachability from sources with outputs
     let mut reachable = HashSet::new();
 
-    // Find sources that actually lead somewhere (not isolated)
     let productive_sources: Vec<StageId> = stages
         .keys()
         .filter(|&id| {
@@ -644,15 +617,12 @@ pub fn find_disconnected_stages<T>(
         .copied()
         .collect();
 
-    // DFS from each productive source
     for source in productive_sources {
         dfs_mark_reachable(source, downstream, &mut reachable);
     }
 
-    // Find non-isolated stages that aren't reachable
     for &stage_id in stages.keys() {
         if !disconnected.contains(&stage_id) && !reachable.contains(&stage_id) {
-            // Check if it's part of a cycle (will be caught by cycle detection)
             let has_connections = upstream
                 .get(&stage_id)
                 .map(|s| !s.is_empty())
@@ -662,7 +632,7 @@ pub fn find_disconnected_stages<T>(
                     .map(|s| !s.is_empty())
                     .unwrap_or(false);
             if has_connections {
-                continue; // Part of a cycle, not truly disconnected
+                continue;
             }
             disconnected.push(stage_id);
         }
@@ -681,7 +651,7 @@ fn dfs_mark_reachable(
     reachable: &mut HashSet<StageId>,
 ) {
     if !reachable.insert(node) {
-        return; // Already visited
+        return;
     }
 
     if let Some(neighbors) = downstream.get(&node) {
@@ -728,14 +698,13 @@ mod tests {
         let mut downstream = HashMap::new();
         downstream.insert(s1, [s2].into_iter().collect());
         downstream.insert(s2, [s3].into_iter().collect());
-        downstream.insert(s3, [s1].into_iter().collect()); // Creates cycle: 1 -> 2 -> 3 -> 1
+        downstream.insert(s3, [s1].into_iter().collect());
 
         let result = validate_acyclic(&stages, &downstream);
         assert!(result.is_err());
 
         if let Err(TopologyError::CycleDetected { stages }) = result {
-            // Should contain all three stages in the cycle
-            assert_eq!(stages.len(), 4); // Includes closing stage
+            assert_eq!(stages.len(), 4);
             assert!(stages.contains(&s1));
             assert!(stages.contains(&s2));
             assert!(stages.contains(&s3));
@@ -750,7 +719,7 @@ mod tests {
         let s1 = StageId::from_bytes(1u128.to_be_bytes());
         let s2 = StageId::from_bytes(2u128.to_be_bytes());
         let s3 = StageId::from_bytes(3u128.to_be_bytes());
-        let s4 = crate::test_ids::next_stage_id(); // Disconnected
+        let s4 = crate::test_ids::next_stage_id();
 
         stages.insert(s1, ());
         stages.insert(s2, ());
@@ -760,7 +729,6 @@ mod tests {
         let mut downstream = HashMap::new();
         let mut upstream = HashMap::new();
 
-        // s1 -> s2 -> s3, but s4 is disconnected
         downstream.insert(s1, [s2].into_iter().collect());
         downstream.insert(s2, [s3].into_iter().collect());
 
@@ -786,7 +754,6 @@ mod tests {
         let mut downstream = HashMap::new();
         let mut upstream = HashMap::new();
 
-        // Fully connected: s1 -> s2 -> s3
         downstream.insert(s1, [s2].into_iter().collect());
         downstream.insert(s2, [s3].into_iter().collect());
 
@@ -810,14 +777,12 @@ mod tests {
 
         let mut downstream = HashMap::new();
 
-        // Create a cycle: s1 -> s2 -> s3 -> s1
         downstream.insert(s1, [s2].into_iter().collect());
         downstream.insert(s2, [s3].into_iter().collect());
         downstream.insert(s3, [s1].into_iter().collect());
 
         let sccs = compute_sccs(&stages, &downstream);
 
-        // Should have one SCC containing all three stages
         assert_eq!(sccs.len(), 1);
         assert_eq!(sccs[0].len(), 3);
         assert!(sccs[0].contains(&s1));
@@ -828,7 +793,6 @@ mod tests {
     #[test]
     fn test_compute_sccs_multiple_components() {
         let mut stages = HashMap::new();
-        // Use unique IDs in range 100+ to avoid collisions with other tests using next_stage_id()
         let s1 = StageId::from_bytes(101u128.to_be_bytes());
         let s2 = StageId::from_bytes(102u128.to_be_bytes());
         let s3 = StageId::from_bytes(103u128.to_be_bytes());
@@ -843,21 +807,17 @@ mod tests {
 
         let mut downstream = HashMap::new();
 
-        // First cycle: s1 -> s2 -> s1
         downstream.insert(s1, [s2].into_iter().collect());
         downstream.insert(s2, [s1].into_iter().collect());
 
-        // Second cycle: s3 -> s4 -> s5 -> s3
         downstream.insert(s3, [s4].into_iter().collect());
         downstream.insert(s4, [s5].into_iter().collect());
         downstream.insert(s5, [s3].into_iter().collect());
 
         let sccs = compute_sccs(&stages, &downstream);
 
-        // Should have two SCCs
         assert_eq!(sccs.len(), 2);
 
-        // Find the SCC sizes
         let mut scc_sizes: Vec<usize> = sccs.iter().map(|scc| scc.len()).collect();
         scc_sizes.sort();
 
@@ -877,13 +837,11 @@ mod tests {
 
         let mut downstream = HashMap::new();
 
-        // Linear DAG: s1 -> s2 -> s3
         downstream.insert(s1, [s2].into_iter().collect());
         downstream.insert(s2, [s3].into_iter().collect());
 
         let sccs = compute_sccs(&stages, &downstream);
 
-        // Should have no SCCs (only cycles are returned)
         assert_eq!(sccs.len(), 0);
     }
 }
