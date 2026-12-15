@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-use obzenflow_topology::{StageId, SystemAddress, Topology, TopologyError};
+use obzenflow_topology::{
+    AddressPart, PortRowError, StageId, SystemAddress, Topology, TopologyError,
+};
 use serde_json::{json, Value};
 
 const PROCESSOR: &str = "payment_gateway_resilience::gateway::SimulatedProcessor";
@@ -20,8 +22,25 @@ fn document() -> Value {
     })
 }
 
+fn source_document(row: Value) -> Value {
+    let mut doc = document();
+    doc["stages"][0]["stage_type"] = json!("finite_source");
+    doc["stages"][0]["ports"] = json!([row]);
+    doc
+}
+
 fn authorize_payment() -> StageId {
     StageId::from_bytes(1_u128.to_be_bytes())
+}
+
+fn part(text: &str) -> AddressPart {
+    AddressPart::try_from(text).unwrap()
+}
+
+fn refusal(doc: Value) -> String {
+    serde_json::from_value::<Topology>(doc)
+        .unwrap_err()
+        .to_string()
 }
 
 #[test]
@@ -29,7 +48,7 @@ fn ports_payment_roundtrips() {
     let doc = document();
     let topology: Topology = serde_json::from_value(doc.clone()).unwrap();
     let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
-    assert_eq!(port.system, PROCESSOR);
+    assert_eq!(port.system.as_str(), PROCESSOR);
     assert_eq!(serde_json::to_value(topology).unwrap(), doc);
 }
 
@@ -60,8 +79,8 @@ fn model_address_roundtrips() {
     assert_eq!(
         port.address,
         Some(SystemAddress::Model {
-            endpoint: "ollama".into(),
-            model: "llama3.1:8b".into(),
+            endpoint: part("ollama"),
+            model: part("llama3.1:8b"),
         })
     );
     assert_eq!(serde_json::to_value(topology).unwrap(), doc);
@@ -72,7 +91,7 @@ fn system_multiline_row_refused() {
     for system in ["first\nsecond", "first\r\nsecond"] {
         let mut doc = document();
         doc["stages"][0]["ports"][0]["system"] = json!(system);
-        assert!(serde_json::from_value::<Topology>(doc).is_err());
+        assert!(refusal(doc).contains("is not a type name"));
     }
 }
 
@@ -90,12 +109,31 @@ fn ports_invalid_replacement_refused() {
     let mut topology: Topology = serde_json::from_value(document()).unwrap();
     let id = authorize_payment();
     let mut stage = topology.stage_info(id).unwrap().clone();
-    stage.ports[0].system = "first\nsecond".into();
+    let copy = stage.ports[0].clone();
+    stage.ports.push(copy);
     assert!(matches!(
         topology.replace_stage_info(stage),
-        Err(TopologyError::InvalidStagePorts { .. })
+        Err(TopologyError::InvalidStagePorts {
+            source: PortRowError::DuplicatePort { .. },
+            ..
+        })
     ));
-    assert_eq!(topology.stage_info(id).unwrap().ports[0].system, PROCESSOR);
+    assert_eq!(topology.stage_info(id).unwrap().ports.len(), 1);
+}
+
+#[test]
+fn port_duplicate_name_refused() {
+    let mut doc = document();
+    let mut second = doc["stages"][0]["ports"][0].clone();
+    second["requests"][0]["type"] = json!("payment.refund");
+    doc["stages"][0]["ports"]
+        .as_array_mut()
+        .unwrap()
+        .push(second);
+    assert!(refusal(doc).contains(
+        "Invalid port information for stage authorize_payment (00000000000000000000000001): \
+         two ports have the name PaymentGatewayPort"
+    ));
 }
 
 #[test]
@@ -107,7 +145,21 @@ fn requests_duplicate_types_refused() {
         .as_array_mut()
         .unwrap()
         .push(second);
-    assert!(serde_json::from_value::<Topology>(doc).is_err());
+    assert!(refusal(doc).contains(
+        "the stage lists the request type payment.authorize two times, the second time on port \
+         AnotherPort"
+    ));
+}
+
+#[test]
+fn fact_type_duplicate_refused() {
+    let mut doc = document();
+    doc["stages"][0]["ports"][0]["requests"][0]["outcome"]["types"] =
+        json!(["payment.authorized", "payment.authorized"]);
+    assert!(refusal(doc).contains(
+        "the request payment.authorize of port PaymentGatewayPort lists the fact type \
+         payment.authorized two times"
+    ));
 }
 
 #[test]
@@ -131,16 +183,34 @@ fn delivery_domain_facts_refused() {
     let mut port = doc["stages"][0]["ports"][0].clone();
     port["relation"] = json!("delivers");
     doc["stages"][1]["ports"] = json!([port]);
-    assert!(serde_json::from_value::<Topology>(doc).is_err());
+    assert!(refusal(doc).contains("unknown variant `domain_facts`, expected `recorded_reply`"));
+}
+
+#[test]
+fn sink_asks_row_refused() {
+    let mut doc = document();
+    let port = doc["stages"][0]["ports"][0].clone();
+    doc["stages"][1]["ports"] = json!([port]);
+    assert!(refusal(doc).contains(
+        "port PaymentGatewayPort asks its system, and a sink stage cannot have that relation"
+    ));
 }
 
 #[test]
 fn reads_request_with_guarantee_refused() {
-    for relation in ["reads", "receives"] {
-        let mut doc = document();
-        doc["stages"][0]["ports"][0]["relation"] = json!(relation);
-        assert!(serde_json::from_value::<Topology>(doc).is_err());
-    }
+    let doc = source_document(json!({ "relation": "reads", "port": "ListDetail",
+        "system": "obzenflow_infra::systems::http::api::list_detail::ListDetailApi", "instance": 4,
+        "requests": [{"type": "obzenflow.list_detail.read", "method": "read",
+            "guarantee": "at_least_once"}] }));
+    assert!(refusal(doc).contains("unknown field `guarantee`"));
+}
+
+#[test]
+fn receives_request_method_refused() {
+    let doc = source_document(json!({ "relation": "receives", "port": "Events",
+        "system": "obzenflow_infra::web::endpoints::event_ingestion::IngressEvents", "instance": 3,
+        "requests": [{"type": "bank.ledger_entry", "method": "receive"}] }));
+    assert!(refusal(doc).contains("unknown field `method`"));
 }
 
 #[test]
@@ -176,7 +246,7 @@ fn row_with_address_roundtrips() {
     let port = &topology.stage_info(authorize_payment()).unwrap().ports[0];
     assert_eq!(
         port.address,
-        Some(SystemAddress::File("target/gateway-calls.jsonl".into()))
+        Some(SystemAddress::File(part("target/gateway-calls.jsonl")))
     );
     assert_eq!(serde_json::to_value(topology).unwrap(), doc);
 }
@@ -190,16 +260,14 @@ fn address_multiline_refused() {
     ] {
         let mut doc = document();
         doc["stages"][0]["ports"][0]["address"] = address;
-        assert!(serde_json::from_value::<Topology>(doc).is_err());
+        assert!(refusal(doc).contains("is not a part of an address"));
     }
 }
 
 #[test]
 fn source_row_acks_none_refused() {
-    let mut doc = document();
-    let port = &mut doc["stages"][0]["ports"][0];
-    port["relation"] = json!("reads");
-    port.as_object_mut().unwrap().remove("requests");
-    port["acks"] = json!("none");
-    assert!(serde_json::from_value::<Topology>(doc).is_err());
+    let doc = source_document(json!({ "relation": "reads", "port": "ListDetail",
+        "system": "obzenflow_infra::systems::http::api::list_detail::ListDetailApi", "instance": 4,
+        "acks": "none" }));
+    assert!(refusal(doc).contains("unknown field `acks`"));
 }

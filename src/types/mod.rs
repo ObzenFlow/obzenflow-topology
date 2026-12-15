@@ -30,10 +30,11 @@ pub use middleware::{
     SettingProvenanceInfo, SettingSubject, SettingValueInfo,
 };
 pub use scc_id::SccId;
-pub(crate) use stage_port::validate_ports;
+pub(crate) use stage_port::check_stage_ports;
 pub use stage_port::{
-    Acks, ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome,
-    SystemAddress,
+    Acks, AddressPart, AskRequest, DeliverRequest, EffectType, EventType, ExternalPortInfo,
+    MethodName, PortName, PortRelation, PortRelationInfo, PortRowError, ReadRequest,
+    ReceiveRequest, RequestGuarantee, RequestOutcome, SystemAddress, TypeName,
 };
 pub use stage_type::{StageRole, StageType};
 pub use status::StageStatus;

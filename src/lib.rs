@@ -25,8 +25,9 @@ pub use builder::TopologyBuilder;
 pub use stages::StageInfo;
 pub use topology::{DirectedEdge, EdgeKind, Topology, TopologyMetrics, ValidationLevel};
 pub use types::{
-    Acks, ExternalPortInfo, PortRelation, PortRequest, RequestGuarantee, RequestOutcome,
-    SystemAddress,
+    Acks, AddressPart, AskRequest, DeliverRequest, EffectType, EventType, ExternalPortInfo,
+    MethodName, PortName, PortRelation, PortRelationInfo, PortRowError, ReadRequest,
+    ReceiveRequest, RequestGuarantee, RequestOutcome, SystemAddress, TypeName,
 };
 pub use types::{
     BackpressureInfo, BoundarySpec, CompositeBoundaryRef, ContractInfo, EdgeTypingInfo,

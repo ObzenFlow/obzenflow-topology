@@ -4,7 +4,7 @@
 
 use crate::stages::{StageId, StageInfo};
 use crate::topology::{DirectedEdge, EdgeKind};
-use crate::types::{StageRole, StageType};
+use crate::types::{PortRowError, StageRole, StageType};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// `ValidationResult` is a `Result` with `TopologyError` as its error type.
@@ -34,8 +34,12 @@ pub enum TopologyError {
     #[error("Invalid middleware information for stage {stage}: {reason}")]
     InvalidMiddlewareInfo { stage: StageId, reason: String },
 
-    #[error("Invalid port information for stage {stage}: {reason}")]
-    InvalidStagePorts { stage: StageId, reason: String },
+    #[error("Invalid port information for stage {stage_name} ({stage}): {source}")]
+    InvalidStagePorts {
+        stage: StageId,
+        stage_name: String,
+        source: PortRowError,
+    },
 
     #[error("Self-cycle detected: stage '{stage}' connects to itself")]
     SelfCycle { stage: String },
@@ -204,10 +208,11 @@ pub(crate) fn validate_stage_annotations<'a>(
 ) -> ValidationResult<()> {
     let mut attachment_keys = HashSet::new();
     for stage in stages {
-        crate::types::validate_ports(&stage.ports).map_err(|reason| {
+        crate::types::check_stage_ports(stage.stage_type, &stage.ports).map_err(|source| {
             TopologyError::InvalidStagePorts {
                 stage: stage.id,
-                reason: reason.into(),
+                stage_name: stage.name.clone(),
+                source,
             }
         })?;
         if let Some(info) = &stage.middleware {
