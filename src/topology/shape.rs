@@ -46,7 +46,7 @@ pub enum Shape {
 }
 
 impl Shape {
-    /// `Shape::inlets` gives the inlets of the shape.
+    /// `Shape::inlets` returns the inlets of the shape.
     pub fn inlets(&self) -> Vec<&PortId> {
         match self {
             Shape::Source { .. } => vec![],
@@ -57,7 +57,7 @@ impl Shape {
         }
     }
 
-    /// `Shape::outlets` gives the outlets of the shape.
+    /// `Shape::outlets` returns the outlets of the shape.
     pub fn outlets(&self) -> Vec<&PortId> {
         match self {
             Shape::Source { out } => vec![out],

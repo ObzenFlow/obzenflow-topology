@@ -3,7 +3,7 @@
 // https://obzenflow.dev
 
 //! The `subgraphs` module holds the logical subgraphs of a topology, such as the stages of one
-//! composite. Each stage can carry a `StageSubgraphMembership`, and the topology holds a
+//! composite. Each stage can have a `StageSubgraphMembership`, and the topology holds a
 //! `TopologySubgraphInfo` for each subgraph. The identity strings, such as `kind`, `role` and the
 //! names of inputs and outputs, are stable identifiers, and a change to one breaks compatibility.
 
@@ -138,8 +138,8 @@ impl TopologySubgraphInfo {
 }
 
 /// `SubgraphInternalEdge` is one edge between two members of a subgraph. Its `role` field holds
-/// the lane of the edge, such as `data`, `manifest`, `status`, `terminal` or a lane that the
-/// subgraph kind declares.
+/// the lane of the edge, such as `data`, `manifest`, `status`, `terminal` or another lane of
+/// the subgraph kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SubgraphInternalEdge {
@@ -158,11 +158,11 @@ impl SubgraphInternalEdge {
     }
 }
 
-/// `CompositeBoundaryRef` names one input or one output of a composite.
+/// `CompositeBoundaryRef` is the id of a composite and the name of one of its inputs or outputs.
 ///
-/// The composite declares each input and output once, as a [`BoundarySpec`].
+/// The composite has each input and output once, as a [`BoundarySpec`].
 /// An edge from one composite to another leaves the first through an output
-/// and enters the second through an input. That edge sets both
+/// and enters the second through an input. Such an edge has both
 /// `DirectedEdge::from_output` and `DirectedEdge::to_input`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
@@ -180,9 +180,9 @@ impl CompositeBoundaryRef {
     }
 }
 
-/// `BoundarySpec` declares one input or one output of a composite, with its name and the member
-/// stage that holds it. It also declares the payload event types that cross it and whether it is
-/// the default. The list that holds it, `inputs` or `outputs`, gives its direction.
+/// `BoundarySpec` is one input or one output of a composite, with its name and its member stage.
+/// It also has the payload event types that cross it, and a flag for the default input or output.
+/// Its direction depends on the list that holds it, `inputs` or `outputs`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct BoundarySpec {

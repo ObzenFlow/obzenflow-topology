@@ -7,7 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{fmt, str::FromStr};
 
 /// `MiddlewareAttachmentKey` is the key of one middleware attachment in its topology. Its text
-/// form is an uppercase ULID, and the time part of the ULID has no meaning.
+/// form is an uppercase ULID, and no code reads the time part of the ULID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MiddlewareAttachmentKey([u8; 16]);
 

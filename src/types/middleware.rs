@@ -3,8 +3,7 @@
 // https://obzenflow.dev
 
 //! The `middleware` module holds checked records of the resolved middleware attachments of a
-//! stage. A record only describes an attachment, and it does not resolve configuration or control
-//! execution.
+//! stage. No code in this module resolves configuration or controls execution.
 
 mod key;
 mod settings;
@@ -34,8 +33,8 @@ impl MiddlewareInfoError {
     }
 }
 
-/// `MiddlewareInfo` is the list of middleware attachments of one stage, in an order that has no
-/// meaning for execution. Each attachment key is unique in the topology.
+/// `MiddlewareInfo` is the list of middleware attachments of one stage. The order of the list has
+/// no effect on execution, and each attachment key is unique in the topology.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct MiddlewareInfo {
     pub attachments: Vec<MiddlewareAttachmentInfo>,
@@ -96,8 +95,8 @@ impl MiddlewareAttachmentInfo {
 }
 
 /// `MiddlewareDetailsInfo` is the family of a middleware attachment, with the settings of the
-/// attachment. The setting keys of a retry, rate limiter or circuit breaker are under its family
-/// prefix, such as `middleware.retry.`.
+/// attachment. The setting keys of a retry, rate limiter or circuit breaker start with the prefix
+/// of its family, such as `middleware.retry.`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "info", rename_all = "snake_case")]
 pub enum MiddlewareDetailsInfo {
@@ -164,8 +163,8 @@ impl MiddlewareDetailsInfo {
     }
 
     /// `MiddlewareDetailsInfo::try_from_settings` builds the details of a family from resolved
-    /// settings. It fails when a setting key is not under the family prefix, or when a custom
-    /// name is empty.
+    /// settings. It returns an error when a setting key does not start with the prefix of the
+    /// family, or when a custom name is empty.
     pub fn try_from_settings(
         family: MiddlewareFamily,
         settings: MiddlewareSettingsInfo,

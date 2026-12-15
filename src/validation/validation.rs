@@ -287,8 +287,9 @@ pub fn validate_edges_and_structure(
     Ok(())
 }
 
-/// `validate_all_connections` checks each edge, and returns an error when the roles of its stages
-/// do not allow its `EdgeKind`. It panics when `stages` does not contain an endpoint of an edge.
+/// `validate_all_connections` checks each edge, and returns an error when its `EdgeKind` is not
+/// valid between the roles of its two stages. It panics when `stages` does not contain an
+/// endpoint of an edge.
 pub fn validate_all_connections(
     stages: &HashMap<StageId, StageInfo>,
     edges: &[DirectedEdge],
@@ -382,7 +383,7 @@ pub fn validate_topology_structure(
     Ok(())
 }
 
-/// `compute_sccs` gives each strongly connected component that contains a cycle. It finds the
+/// `compute_sccs` returns each strongly connected component that contains a cycle. It finds the
 /// components with Tarjan's algorithm.
 pub fn compute_sccs<T>(
     stages: &HashMap<StageId, T>,
@@ -465,8 +466,8 @@ pub fn compute_sccs<T>(
     sccs
 }
 
-/// `validate_acyclic` checks that the graph has no cycle, and returns an error that names one cycle
-/// when it finds one.
+/// `validate_acyclic` checks that the graph has no cycle, and returns an error with the stages of
+/// one cycle when it finds a cycle.
 pub fn validate_acyclic<T>(
     stages: &HashMap<StageId, T>,
     downstream: &HashMap<StageId, HashSet<StageId>>,
@@ -581,8 +582,8 @@ fn dfs_find_cycle(
     None
 }
 
-/// `find_disconnected_stages` gives each stage with no upstream stage and no downstream stage, or
-/// `None` when there is no such stage.
+/// `find_disconnected_stages` returns each stage with no upstream stage and no downstream stage,
+/// or `None` when there is no such stage.
 pub fn find_disconnected_stages<T>(
     stages: &HashMap<StageId, T>,
     downstream: &HashMap<StageId, HashSet<StageId>>,

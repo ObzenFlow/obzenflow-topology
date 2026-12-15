@@ -18,7 +18,7 @@ pub enum TypeHintInfo {
     Mixed { names: Vec<String> },
 }
 
-/// `display_type_set` writes type names as one name, or as a set such as
+/// `display_type_set` returns the type names as one name, or as a set such as
 /// `{ A | B }`, in their first order and with no repeats.
 pub fn display_type_set<S: AsRef<str>>(names: &[S]) -> Option<String> {
     let mut seen = std::collections::HashSet::new();
@@ -51,9 +51,9 @@ impl TypeHintInfo {
         }
     }
 
-    /// `TypeHintInfo::display_name` gives the type name for display, with no module paths, or a
-    /// set of types as `{ A | B }`. A member of a set keeps its module path when another member
-    /// has the same short name.
+    /// `TypeHintInfo::display_name` returns the type name for display, with no module paths, or
+    /// a set of types as `{ A | B }`. It does not remove the module path of a member of a set when
+    /// another member has the same short name.
     pub fn display_name(&self) -> Option<String> {
         match self {
             TypeHintInfo::Exact { name } => Some(format_display_name(name)),
@@ -91,7 +91,7 @@ impl TypeHintInfo {
 }
 
 /// `StageTypingInfo` is the typing contract of a stage, with one `TypeHintInfo` at each position.
-/// A position that the stage does not declare is `Unspecified`, such as the input of a source.
+/// A position with no declared type is `Unspecified`, such as the input of a source.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageTypingInfo {
     pub input_type: TypeHintInfo,
@@ -154,8 +154,8 @@ pub enum EdgeTypingRole {
     Stream,
 }
 
-/// `EdgeTypingLabelSource` is the contract position that gives the payload type of an edge, such
-/// as the output of the upstream stage.
+/// `EdgeTypingLabelSource` is the contract position from which `Topology::derive_edge_typings`
+/// takes the payload type of an edge, such as the output of the upstream stage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeTypingLabelSource {

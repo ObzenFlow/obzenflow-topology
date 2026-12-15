@@ -14,8 +14,8 @@ pub struct ResolvedSettingInfo<T> {
     pub provenance: SettingProvenanceInfo,
 }
 
-/// `SettingProvenanceInfo` tells where the configuration value of a setting comes from. The
-/// `source` and the `scope` can be any text that is not empty.
+/// `SettingProvenanceInfo` is the origin of the configuration value of a setting. The `source`
+/// and the `scope` can be any text that is not empty.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SettingProvenanceInfo {
     pub source: String,

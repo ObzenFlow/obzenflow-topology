@@ -98,7 +98,7 @@ impl TopologyBuilder {
         self.current_stage = Some(stage);
     }
 
-    /// `TopologyBuilder::reset_current` leaves the builder with no current stage.
+    /// `TopologyBuilder::reset_current` clears the current stage of the builder.
     pub fn reset_current(&mut self) {
         self.current_stage = None;
     }

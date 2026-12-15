@@ -9,8 +9,8 @@ use crate::types::{
 };
 use serde::{Deserialize, Serialize};
 
-/// `StageInfo` describes one stage in a topology. Each field other than `id`, `name` and
-/// `stage_type` is an optional annotation.
+/// `StageInfo` holds the data of one stage in a topology. Each field other than `id`, `name`
+/// and `stage_type` is an optional annotation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct StageInfo {

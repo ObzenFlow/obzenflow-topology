@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// `ExternalPortInfo` is one port of a stage and the system that the flow puts behind it.
+/// `ExternalPortInfo` is one port of a stage and the system that the port connects to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExternalPortInfo {
     pub relation: PortRelation,
@@ -21,16 +21,16 @@ pub struct ExternalPortInfo {
 }
 
 impl ExternalPortInfo {
-    /// `ExternalPortInfo::system_label` gives the text after the last `::` of the system, or
-    /// the system unchanged when it has no `::`.
+    /// `ExternalPortInfo::system_label` returns the text after the last `::` of the system, or
+    /// the whole system when it has no `::`.
     pub fn system_label(&self) -> &str {
         self.system.rsplit("::").next().unwrap_or(&self.system)
     }
 }
 
-/// `SystemAddress` tells where a system does its work. It is a file, a database table, or a
-/// method and route of the run's web host. It can also be the scheme, host and port of a server,
-/// or a model at a configured endpoint.
+/// `SystemAddress` is the location of a system. It is a file, a database table, or a method and
+/// route of the web host of the run. It can also be the scheme, host and port of a server, or a
+/// model at a configured endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SystemAddress {
@@ -49,7 +49,7 @@ pub enum SystemAddress {
     },
 }
 
-/// `Acks` tells whether a system acknowledges each call that it gets.
+/// `Acks` is `System` when a system acknowledges each call, and `None` when it does not.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Acks {
@@ -64,7 +64,8 @@ impl Acks {
     }
 }
 
-/// `PortRelation` tells how a stage uses its port.
+/// `PortRelation` is the way that a stage uses its port. The stage asks the system, reads from
+/// it, receives from it or delivers to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PortRelation {
@@ -75,7 +76,7 @@ pub enum PortRelation {
 }
 
 /// `PortRequest` is one request that a stage sends through its port. The request of a source
-/// is its query, or the event type that its decoder gives, and it has no guarantee and no
+/// is its query, or the event type that its decoder produces, and it has no guarantee and no
 /// outcome.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortRequest {
@@ -98,8 +99,8 @@ pub enum RequestGuarantee {
     AtMostOnce,
 }
 
-/// `RequestOutcome` is the answer of a request. It is the facts that the stage can write, or a
-/// reply that the framework records for the stage.
+/// `RequestOutcome` is the result of a request. It is `DomainFacts`, with the types of the facts
+/// that the stage can write, or `RecordedReply`, a reply that the framework records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RequestOutcome {

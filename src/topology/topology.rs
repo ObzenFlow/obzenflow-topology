@@ -36,15 +36,15 @@ pub struct Topology {
 /// Each level includes the checks of the level before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidationLevel {
-    /// `Structural` is the level that checks edge endpoints, duplicate edges, self-cycles,
+    /// At the `Structural` level, validation checks edge endpoints, duplicate edges, self-cycles,
     /// disconnected stages, composite boundaries, and the ports and middleware information of
     /// each stage.
     Structural,
-    /// `Semantic` is the level that also checks each edge against the connection rules for
+    /// At the `Semantic` level, validation also checks each edge against the connection rules for
     /// `StageRole` and `EdgeKind`.
     Semantic,
-    /// `Full` is the level that also checks that the topology has a source and a sink.
-    /// It checks that each stage is on a path from a source to a sink.
+    /// At the `Full` level, validation also checks that the topology has a source and a sink.
+    /// It also checks that each stage is on a path from a source to a sink.
     Full,
 }
 
@@ -105,8 +105,8 @@ impl Topology {
         Ok(topo)
     }
 
-    /// `Topology::validate_with_level` checks the topology at the level that it gets, and returns
-    /// the first error that it finds.
+    /// `Topology::validate_with_level` checks the topology at `level`, and returns the first error
+    /// that it finds.
     pub fn validate_with_level(&self, level: ValidationLevel) -> Result<(), TopologyError> {
         match level {
             ValidationLevel::Structural => {
@@ -131,13 +131,12 @@ impl Topology {
         self.validate_with_level(ValidationLevel::Full)
     }
 
-    /// `Topology::validate_composite_boundaries` checks the inputs and outputs
-    /// of each composite against the physical graph. An edge that enters a
-    /// composite names one of its inputs in `to_input`. An edge that leaves a
-    /// composite names one of its outputs in `from_output`. The member stage of
-    /// that input or output is the end of the edge inside the composite. The
-    /// payload event types of a composite's inputs, or of its outputs, have one
-    /// owner each.
+    /// `Topology::validate_composite_boundaries` checks the inputs and outputs of each composite
+    /// against the edges of the topology. An edge into a composite must have one of its inputs in
+    /// `to_input`. An edge out of a composite must have one of its outputs in `from_output`. The
+    /// member stage of that input or output must be the end of the edge inside the composite. No
+    /// two inputs of a composite have the same payload event type, and no two outputs have the
+    /// same payload event type.
     pub fn validate_composite_boundaries(&self) -> Result<(), TopologyError> {
         if self.subgraphs.is_empty() {
             return Ok(());
@@ -288,7 +287,7 @@ impl Topology {
         Ok(())
     }
 
-    /// `Topology::upstream_stages` gives the stages that have an edge to `stage`.
+    /// `Topology::upstream_stages` returns the stages that have an edge to `stage`.
     pub fn upstream_stages(&self, stage: StageId) -> Vec<StageId> {
         self.upstream
             .get(&stage)
@@ -296,7 +295,7 @@ impl Topology {
             .unwrap_or_default()
     }
 
-    /// `Topology::downstream_stages` gives the stages that have an edge from `stage`.
+    /// `Topology::downstream_stages` returns the stages that have an edge from `stage`.
     pub fn downstream_stages(&self, stage: StageId) -> Vec<StageId> {
         self.downstream
             .get(&stage)
@@ -304,39 +303,39 @@ impl Topology {
             .unwrap_or_default()
     }
 
-    /// `Topology::stage_name` gives the name of a stage, or `None` when the topology has no such
-    /// stage.
+    /// `Topology::stage_name` returns the name of a stage, or `None` when the topology has no
+    /// such stage.
     pub fn stage_name(&self, stage: StageId) -> Option<&str> {
         self.stages.get(&stage).map(|info| info.name.as_str())
     }
 
-    /// `Topology::stage_info` gives the `StageInfo` of a stage, or `None` when the topology has no
-    /// such stage.
+    /// `Topology::stage_info` returns the `StageInfo` of a stage, or `None` when the topology has
+    /// no such stage.
     pub fn stage_info(&self, stage: StageId) -> Option<&StageInfo> {
         self.stages.get(&stage)
     }
 
-    /// `Topology::stages` gives the `StageInfo` of each stage in the topology.
+    /// `Topology::stages` returns the `StageInfo` of each stage in the topology.
     pub fn stages(&self) -> impl Iterator<Item = &StageInfo> {
         self.stages.values()
     }
 
-    /// `Topology::edges` gives the edges of the topology.
+    /// `Topology::edges` returns the edges of the topology.
     pub fn edges(&self) -> &[DirectedEdge] {
         &self.edges
     }
 
-    /// `Topology::is_empty` tells whether the topology has no stages.
+    /// `Topology::is_empty` returns `true` when the topology has no stages.
     pub fn is_empty(&self) -> bool {
         self.stages.is_empty()
     }
 
-    /// `Topology::num_stages` gives the number of stages in the topology.
+    /// `Topology::num_stages` returns the number of stages in the topology.
     pub fn num_stages(&self) -> usize {
         self.stages.len()
     }
 
-    /// `Topology::source_stages` gives the stages that have no upstream stage.
+    /// `Topology::source_stages` returns the stages that have no upstream stage.
     pub fn source_stages(&self) -> Vec<StageId> {
         self.stages
             .keys()
@@ -345,7 +344,7 @@ impl Topology {
             .collect()
     }
 
-    /// `Topology::sink_stages` gives the stages that have no downstream stage.
+    /// `Topology::sink_stages` returns the stages that have no downstream stage.
     pub fn sink_stages(&self) -> Vec<StageId> {
         self.stages
             .keys()
@@ -354,7 +353,7 @@ impl Topology {
             .collect()
     }
 
-    /// `Topology::semantic_source_stages` gives the stages whose `StageType` has the role
+    /// `Topology::semantic_source_stages` returns the stages whose `StageType` has the role
     /// `StageRole::Producer`.
     pub fn semantic_source_stages(&self) -> Vec<StageId> {
         self.stages
@@ -364,7 +363,7 @@ impl Topology {
             .collect()
     }
 
-    /// `Topology::semantic_sink_stages` gives the stages whose `StageType` has the role
+    /// `Topology::semantic_sink_stages` returns the stages whose `StageType` has the role
     /// `StageRole::Consumer`.
     pub fn semantic_sink_stages(&self) -> Vec<StageId> {
         self.stages
@@ -374,9 +373,9 @@ impl Topology {
             .collect()
     }
 
-    /// `Topology::flow_name` gives the name that `Topology::with_flow_name` sets. Without that
-    /// name, it gives `<stage>_flow` for the only stage that `Topology::source_stages` gives, or
-    /// `multi_source_flow` when there is not exactly one.
+    /// `Topology::flow_name` returns the name that `Topology::with_flow_name` sets. Without that
+    /// name, it returns `<stage>_flow` for the only stage that `Topology::source_stages` returns,
+    /// or `multi_source_flow` when there is not exactly one.
     pub fn flow_name(&self) -> String {
         if let Some(name) = &self.flow_name_annotation {
             return name.clone();
@@ -390,19 +389,19 @@ impl Topology {
         "multi_source_flow".to_string()
     }
 
-    /// `Topology::flow_name_annotation` gives the name that `Topology::with_flow_name` sets, or
+    /// `Topology::flow_name_annotation` returns the name that `Topology::with_flow_name` sets, or
     /// `None` when the topology has no such name.
     pub fn flow_name_annotation(&self) -> Option<&str> {
         self.flow_name_annotation.as_deref()
     }
 
-    /// `Topology::api_version` gives the API version that `Topology::with_api_version` sets, or
+    /// `Topology::api_version` returns the API version that `Topology::with_api_version` sets, or
     /// `None` when the topology has no API version.
     pub fn api_version(&self) -> Option<&str> {
         self.api_version.as_deref()
     }
 
-    /// `Topology::subgraphs` gives the subgraphs of the topology.
+    /// `Topology::subgraphs` returns the subgraphs of the topology.
     pub fn subgraphs(&self) -> &[TopologySubgraphInfo] {
         &self.subgraphs
     }
@@ -451,8 +450,9 @@ impl Topology {
     }
 
     /// `Topology::derive_edge_typings` sets the `typing` of each forward edge that has none, from
-    /// the `typing` and `join_metadata` of its two stages. The `join_metadata` of a join tells
-    /// whether an edge into the join gets the `reference_type` or the `stream_type` of the join.
+    /// the `typing` and `join_metadata` of its two stages. For an edge from a catalog source of a
+    /// join, it uses the `reference_type` of the join. For an edge from a stream source, it uses
+    /// the `stream_type` of the join.
     pub fn derive_edge_typings(mut self) -> Self {
         use crate::types::typing::{
             EdgeTypingInfo, EdgeTypingLabelSource, EdgeTypingRole, TypeHintInfo,
@@ -552,9 +552,9 @@ impl Topology {
         self
     }
 
-    /// `Topology::topology_fingerprint` gives a hash of the id, name and `StageType` of each stage,
-    /// and of the `from`, `to` and `kind` of each edge. The same stages and edges give the same
-    /// hash in any order.
+    /// `Topology::topology_fingerprint` returns a hash of the id, name and `StageType` of each
+    /// stage, and of the `from`, `to` and `kind` of each edge. The hash does not depend on the
+    /// order of the stages and the edges.
     pub fn topology_fingerprint(&self) -> u64 {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
@@ -582,8 +582,8 @@ impl Topology {
         hasher.finish()
     }
 
-    /// `Topology::source_stage_name` gives the name of the only stage that
-    /// `Topology::source_stages` gives, or `unknown_source` when there is not exactly one.
+    /// `Topology::source_stage_name` returns the name of the only stage that
+    /// `Topology::source_stages` returns, or `unknown_source` when there is not exactly one.
     pub fn source_stage_name(&self) -> String {
         let sources = self.source_stages();
         if sources.len() == 1 {
@@ -594,8 +594,8 @@ impl Topology {
         "unknown_source".to_string()
     }
 
-    /// `Topology::sink_stage_name` gives the name of the only stage that `Topology::sink_stages`
-    /// gives, or `unknown_sink` when there is not exactly one.
+    /// `Topology::sink_stage_name` returns the name of the only stage that
+    /// `Topology::sink_stages` returns, or `unknown_sink` when there is not exactly one.
     pub fn sink_stage_name(&self) -> String {
         let sinks = self.sink_stages();
         if sinks.len() == 1 {
@@ -606,7 +606,7 @@ impl Topology {
         "unknown_sink".to_string()
     }
 
-    /// `Topology::metrics` gives the `TopologyMetrics` of the topology.
+    /// `Topology::metrics` returns the `TopologyMetrics` of the topology.
     pub fn metrics(&self) -> TopologyMetrics {
         TopologyMetrics {
             num_stages: self.stages.len(),
@@ -660,7 +660,7 @@ impl Topology {
         max_depth
     }
 
-    /// `Topology::has_edge` tells whether the topology has an edge from `from` to `to`.
+    /// `Topology::has_edge` returns `true` when the topology has an edge from `from` to `to`.
     pub fn has_edge(&self, from: StageId, to: StageId) -> bool {
         self.downstream
             .get(&from)
@@ -668,18 +668,18 @@ impl Topology {
             .unwrap_or(false)
     }
 
-    /// `Topology::is_in_cycle` tells whether a stage is in a cycle.
+    /// `Topology::is_in_cycle` returns `true` when a stage is in a cycle.
     pub fn is_in_cycle(&self, stage_id: StageId) -> bool {
         self.stages_in_cycles.contains(&stage_id)
     }
 
-    /// `Topology::scc_id` gives the `SccId` of the strongly connected component that contains a
+    /// `Topology::scc_id` returns the `SccId` of the strongly connected component that contains a
     /// stage, or `None` when the stage is in no cycle.
     pub fn scc_id(&self, stage_id: StageId) -> Option<SccId> {
         self.stage_to_scc.get(&stage_id).copied()
     }
 
-    /// `Topology::scc_members` gives the stages of the strongly connected component with the id
+    /// `Topology::scc_members` returns the stages of the strongly connected component with the id
     /// `scc_id`, or `None` when the topology has no such component.
     pub fn scc_members(&self, scc_id: SccId) -> Option<&HashSet<StageId>> {
         self.scc_members.get(&scc_id)
@@ -761,7 +761,8 @@ impl BoundarySide {
     }
 }
 
-/// `TopologyMetrics` is a set of counts that describe the graph of a topology.
+/// `TopologyMetrics` holds the numbers of stages, edges, sources and sinks of a topology, with its
+/// largest fan-out, fan-in and depth.
 #[derive(Debug, Clone)]
 pub struct TopologyMetrics {
     pub num_stages: usize,

@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// `ContractInfo` is one contract of a directed edge, such as `TransportContract`. The optional
-/// configuration is the JSON output of the contract type, and the topology does not read it.
+/// configuration is the JSON output of the contract type, and no code in this crate reads it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ContractInfo {
     pub name: String,

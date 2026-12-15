@@ -12,9 +12,9 @@ use std::hash::{Hash, Hasher};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
-    /// `Forward` is an edge that carries events from `from` to `to`.
+    /// `Forward` is the kind of an edge written as `a |> b`, with `a` as `from` and `b` as `to`.
     Forward,
-    /// `Backward` is an edge that carries events from `from` back to `to`.
+    /// `Backward` is the kind of an edge written as `a <| b`, with `b` as `from` and `a` as `to`.
     Backward,
 }
 

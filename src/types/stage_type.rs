@@ -33,40 +33,37 @@ pub enum StageType {
 }
 
 impl StageType {
-    /// `StageType::is_source` tells whether the stage type is a finite or an infinite source.
+    /// `StageType::is_source` returns `true` for a finite or an infinite source.
     pub fn is_source(&self) -> bool {
         matches!(self, StageType::FiniteSource | StageType::InfiniteSource)
     }
 
-    /// `StageType::is_finite_source` tells whether the stage type is `FiniteSource`.
+    /// `StageType::is_finite_source` returns `true` for `FiniteSource`.
     pub fn is_finite_source(&self) -> bool {
         matches!(self, StageType::FiniteSource)
     }
 
-    /// `StageType::is_infinite_source` tells whether the stage type is `InfiniteSource`.
+    /// `StageType::is_infinite_source` returns `true` for `InfiniteSource`.
     pub fn is_infinite_source(&self) -> bool {
         matches!(self, StageType::InfiniteSource)
     }
 
-    /// `StageType::generates_events` tells whether the stage type generates events. It returns
-    /// `true` only for a source.
+    /// `StageType::generates_events` returns `true` only for a source.
     pub fn generates_events(&self) -> bool {
         self.is_source()
     }
 
-    /// `StageType::consumes_events` tells whether the stage type consumes events. It returns
-    /// `true` for each stage type that is not a source.
+    /// `StageType::consumes_events` returns `true` for each stage type that is not a source.
     pub fn consumes_events(&self) -> bool {
         !self.is_source()
     }
 
-    /// `StageType::is_terminal` tells whether the stage type is terminal. It returns `true` only
-    /// for `Sink`.
+    /// `StageType::is_terminal` returns `true` only for `Sink`.
     pub fn is_terminal(&self) -> bool {
         matches!(self, StageType::Sink)
     }
 
-    /// `StageType::as_str` gives the snake case name of the stage type, as serde writes it.
+    /// `StageType::as_str` returns the snake case name of the stage type, as serde writes it.
     pub fn as_str(&self) -> &'static str {
         match self {
             StageType::FiniteSource => "finite_source",
@@ -111,8 +108,8 @@ impl std::fmt::Display for StageRole {
 }
 
 impl StageType {
-    /// `StageType::role` gives the connection role of the stage type. The topology validation
-    /// uses the role to check each edge.
+    /// `StageType::role` returns the connection role of the stage type. Validation uses the role
+    /// to check each edge.
     pub fn role(&self) -> StageRole {
         match self {
             StageType::FiniteSource | StageType::InfiniteSource => StageRole::Producer,
