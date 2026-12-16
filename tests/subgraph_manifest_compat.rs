@@ -2,15 +2,8 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! FLOWIP-128a D4/D9 manifest compatibility contract.
-//!
-//! The subgraph family evolves additively: a 0.4-shape document deserializes
-//! with defaults, a value with no annotations serializes byte-identical to
-//! the 0.4 shape, and unknown future fields are tolerated.
-
 use obzenflow_topology::{
-    BoundaryPortSpec, PortDirection, StageId, StageSubgraphMembership, SubgraphInternalEdge,
-    TopologySubgraphInfo,
+    BoundarySpec, StageId, StageSubgraphMembership, SubgraphInternalEdge, TopologySubgraphInfo,
 };
 
 fn stage_id(n: u128) -> StageId {
@@ -58,7 +51,8 @@ fn zero_four_shape_deserializes_with_defaults() {
     let info: TopologySubgraphInfo =
         serde_json::from_value(info_04_json(id)).expect("0.4 info deserializes");
     assert_eq!(info.schema_version, 1);
-    assert!(info.boundary_ports.is_empty());
+    assert!(info.inputs.is_empty());
+    assert!(info.outputs.is_empty());
     assert_eq!(info.parent_subgraph_id, None);
 }
 
@@ -127,22 +121,18 @@ fn annotated_manifest_shape_snapshot() {
         vec![id],
         true,
     )
-    .with_boundary_ports(vec![
-        BoundaryPortSpec::new(
-            "in",
-            PortDirection::Input,
-            id,
-            vec!["order.validated.v1".into()],
-            true,
-        ),
-        BoundaryPortSpec::new(
-            "declined",
-            PortDirection::Output,
-            id,
-            vec!["payment.declined.v1".into()],
-            false,
-        ),
-    ]);
+    .with_inputs(vec![BoundarySpec::new(
+        "in",
+        id,
+        vec!["order.validated.v1".into()],
+        true,
+    )])
+    .with_outputs(vec![BoundarySpec::new(
+        "declined",
+        id,
+        vec!["payment.declined.v1".into()],
+        false,
+    )]);
 
     let membership = StageSubgraphMembership::new(
         "saga:checkout",

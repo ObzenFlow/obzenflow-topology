@@ -2,26 +2,16 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Join metadata annotation (FLOWIP-082i).
-//!
-//! For join stages, distinguishes which upstream stages provide the
-//! catalog/reference inputs (typically finite, hydrated before stream
-//! processing) from those that provide stream inputs (the long-lived
-//! main flow).
+//! The `join` module holds the metadata of join stages.
 
 use crate::stages::StageId;
 use serde::{Deserialize, Serialize};
 
-/// Join-specific source classification.
-///
-/// Only meaningful when attached to a `StageInfo` whose `stage_type` is
-/// `Join`. Both lists hold canonical topology `StageId`s; identical
-/// formatting to other id fields on the wire.
+/// `JoinMetadataInfo` is the catalog sources and the stream sources of a `Join` stage. A catalog
+/// source sends events to the reference input of the join.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JoinMetadataInfo {
-    /// Stage IDs whose outputs feed the join's reference (catalog) leg.
     pub catalog_source_ids: Vec<StageId>,
-    /// Stage IDs whose outputs feed the join's stream leg.
     pub stream_source_ids: Vec<StageId>,
 }
 

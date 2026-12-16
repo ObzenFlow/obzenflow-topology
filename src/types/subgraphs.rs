@@ -2,18 +2,10 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Logical subgraph annotations (FLOWIP-086z-part-2, extended by FLOWIP-128a).
-//!
-//! Subgraph membership identifies stages that participate in higher-level
-//! composite shapes (e.g. `ai_map_reduce:digest`). Each stage carries an
-//! optional `StageSubgraphMembership`; the topology carries an overall
-//! registry of `TopologySubgraphInfo` entries describing the shape.
-//!
-//! These types follow the `StageInfo` idiom: `#[non_exhaustive]` with a
-//! structural constructor, so additive annotation fields are non-breaking at
-//! both the serde layer (skip-when-absent) and the Rust layer (FLOWIP-128a
-//! D4/D9). Identity strings (`role`, port names, edge lane strings, `kind`)
-//! are durable identifiers; renaming one is a breaking change.
+//! The `subgraphs` module holds the logical subgraphs of a topology, such as the stages of one
+//! composite. Each stage can have a `StageSubgraphMembership`, and the topology holds a
+//! `TopologySubgraphInfo` for each subgraph. The identity strings, such as `kind`, `role` and the
+//! names of inputs and outputs, are stable identifiers, and a change to one breaks compatibility.
 
 use crate::stages::StageId;
 use serde::{Deserialize, Serialize};
@@ -22,31 +14,27 @@ fn schema_version_one() -> u32 {
     1
 }
 
-// serde's skip_serializing_if predicate takes the field by reference
 fn is_schema_version_one(version: &u32) -> bool {
     *version == 1
 }
 
-/// Per-stage logical subgraph membership.
+/// `StageSubgraphMembership` is the membership of one stage in a logical subgraph.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct StageSubgraphMembership {
     pub subgraph_id: String,
     pub kind: String,
     pub binding: String,
-    /// Stable member role id (`[a-z][a-z0-9_]*`, unique per composite).
     pub role: String,
     pub order: u16,
     pub is_entry: bool,
     pub is_exit: bool,
-    /// Kind-scoped member classification (FLOWIP-128a D2), e.g. saga's
-    /// `compensatable` / `retriable` / `pivot` / `compensation` / `driver`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
 }
 
 impl StageSubgraphMembership {
-    /// Construct with annotations unset.
+    /// `StageSubgraphMembership::new` builds a membership with no class.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         subgraph_id: impl Into<String>,
@@ -75,7 +63,7 @@ impl StageSubgraphMembership {
     }
 }
 
-/// Registry entry describing one logical subgraph.
+/// `TopologySubgraphInfo` is the record of one logical subgraph in a topology.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct TopologySubgraphInfo {
@@ -90,20 +78,20 @@ pub struct TopologySubgraphInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_subgraph_id: Option<String>,
     pub collapsible: bool,
-    /// Manifest schema version. Absent means 1; serialized only when > 1.
     #[serde(
         default = "schema_version_one",
         skip_serializing_if = "is_schema_version_one"
     )]
     pub schema_version: u32,
-    /// Declared boundary ports (FLOWIP-128a D1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub boundary_ports: Vec<BoundaryPortSpec>,
+    pub inputs: Vec<BoundarySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<BoundarySpec>,
 }
 
 impl TopologySubgraphInfo {
-    /// Construct with annotations unset (schema version 1, no ports, no
-    /// kind extension).
+    /// `TopologySubgraphInfo::new` builds an entry with schema version 1 and
+    /// no inputs or outputs.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         subgraph_id: impl Into<String>,
@@ -128,7 +116,8 @@ impl TopologySubgraphInfo {
             parent_subgraph_id: None,
             collapsible,
             schema_version: 1,
-            boundary_ports: Vec::new(),
+            inputs: Vec::new(),
+            outputs: Vec::new(),
         }
     }
 
@@ -137,17 +126,20 @@ impl TopologySubgraphInfo {
         self
     }
 
-    pub fn with_boundary_ports(mut self, ports: Vec<BoundaryPortSpec>) -> Self {
-        self.boundary_ports = ports;
+    pub fn with_inputs(mut self, inputs: Vec<BoundarySpec>) -> Self {
+        self.inputs = inputs;
+        self
+    }
+
+    pub fn with_outputs(mut self, outputs: Vec<BoundarySpec>) -> Self {
+        self.outputs = outputs;
         self
     }
 }
 
-/// One internal edge within a subgraph; carries the structural endpoints
-/// plus a lane label (`data`, `manifest`, `status`, `terminal`, or a
-/// kind-declared extra; FLOWIP-128a D3). The field keeps its historical
-/// `role` name for serialization compatibility; it is a lane, not a D2
-/// member role.
+/// `SubgraphInternalEdge` is one edge between two members of a subgraph. Its `role` field holds
+/// the lane of the edge, such as `data`, `manifest`, `status`, `terminal` or another lane of
+/// the subgraph kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct SubgraphInternalEdge {
@@ -166,62 +158,49 @@ impl SubgraphInternalEdge {
     }
 }
 
-/// Direction of a composite boundary port (FLOWIP-128a D1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PortDirection {
-    Input,
-    Output,
-}
-
-/// A durable reference from one physical topology edge to the named composite
-/// port that edge crosses (FLOWIP-128a B3).
+/// `CompositeBoundaryRef` is the id of a composite and the name of one of its inputs or outputs.
 ///
-/// The port definition remains canonical in [`BoundaryPortSpec`]. Direction,
-/// member, and payload types are deliberately not duplicated here. A physical
-/// composite-to-composite edge can carry two references, one for the upstream
-/// composite's output port and one for the downstream composite's input port.
+/// The composite has each input and output once, as a [`BoundarySpec`].
+/// An edge from one composite to another leaves the first through an output
+/// and enters the second through an input. Such an edge has both
+/// `DirectedEdge::from_output` and `DirectedEdge::to_input`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct CompositePortRef {
+pub struct CompositeBoundaryRef {
     pub subgraph_id: String,
-    pub port_name: String,
+    pub name: String,
 }
 
-impl CompositePortRef {
-    pub fn new(subgraph_id: impl Into<String>, port_name: impl Into<String>) -> Self {
+impl CompositeBoundaryRef {
+    pub fn new(subgraph_id: impl Into<String>, name: impl Into<String>) -> Self {
         Self {
             subgraph_id: subgraph_id.into(),
-            port_name: port_name.into(),
+            name: name.into(),
         }
     }
 }
 
-/// Declared boundary port on a composite (FLOWIP-128a D1). External edges
-/// bind to ports structurally by the downstream's declared input type, with
-/// the default port as fallback; the port names the `(member, payload set)`
-/// pair for diagnostics, Studio, and the future nominal binding surface.
+/// `BoundarySpec` is one input or one output of a composite, with its name and its member stage.
+/// It also has the payload event types that cross it, and a flag for the default input or output.
+/// Its direction depends on the list that holds it, `inputs` or `outputs`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct BoundaryPortSpec {
+pub struct BoundarySpec {
     pub name: String,
-    pub direction: PortDirection,
     pub member_stage_id: StageId,
     pub payload_event_types: Vec<String>,
     pub default: bool,
 }
 
-impl BoundaryPortSpec {
+impl BoundarySpec {
     pub fn new(
         name: impl Into<String>,
-        direction: PortDirection,
         member_stage_id: StageId,
         payload_event_types: Vec<String>,
         default: bool,
     ) -> Self {
         Self {
             name: name.into(),
-            direction,
             member_stage_id,
             payload_event_types,
             default,

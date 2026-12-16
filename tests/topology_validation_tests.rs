@@ -12,7 +12,6 @@ fn test_valid_topology_creation() {
     let _s2 = builder.add_stage(Some("transform".to_string()));
     let _s3 = builder.add_stage(Some("sink".to_string()));
 
-    // Use build_unchecked since we're testing structural topology creation
     match builder.build_unchecked() {
         Ok(topology) => {
             let metrics = topology.metrics();
@@ -25,25 +24,21 @@ fn test_valid_topology_creation() {
 
 #[test]
 fn test_cycles_allowed() {
-    // As of FLOWIP-082, cycles are now allowed in topologies
     let mut builder = TopologyBuilder::new();
     let s1 = builder.add_stage(Some("stage1".to_string()));
     let s2 = builder.add_stage(Some("stage2".to_string()));
     let s3 = builder.add_stage(Some("stage3".to_string()));
-    builder.add_edge(s3, s1); // Create cycle: s1 -> s2 -> s3 -> s1
+    builder.add_edge(s3, s1);
 
-    // Use build_unchecked since we're testing structural cycle allowance
     match builder.build_unchecked() {
         Ok(topology) => {
-            // Cycles should now be allowed
             let metrics = topology.metrics();
             assert_eq!(metrics.num_stages, 3);
-            assert_eq!(metrics.num_edges, 3); // Including the back edge
+            assert_eq!(metrics.num_edges, 3);
 
-            // Verify the cycle exists
             assert!(topology.has_edge(s1, s2));
             assert!(topology.has_edge(s2, s3));
-            assert!(topology.has_edge(s3, s1)); // The back edge
+            assert!(topology.has_edge(s3, s1));
         }
         Err(e) => panic!("Cycles should be allowed as of FLOWIP-082, but got error: {e}"),
     }
@@ -54,9 +49,8 @@ fn test_duplicate_edge_detection() {
     let mut builder = TopologyBuilder::new();
     let s1 = builder.add_stage(Some("source".to_string()));
     let s2 = builder.add_stage(Some("sink".to_string()));
-    builder.add_edge(s1, s2); // Duplicate edge (already connected by add_stage)
+    builder.add_edge(s1, s2);
 
-    // Use build_unchecked since we're testing structural duplicate detection
     match builder.build_unchecked() {
         Err(TopologyError::DuplicateEdge { from, to }) => {
             assert_eq!(from, s1);
@@ -71,14 +65,12 @@ fn test_duplicate_edge_detection() {
 fn test_explicit_duplicate_edge_detection() {
     let mut builder = TopologyBuilder::new();
     let s1 = builder.add_stage(Some("source".to_string()));
-    builder.reset_current(); // Break the chain
+    builder.reset_current();
     let s2 = builder.add_stage(Some("sink".to_string()));
 
-    // Add the same edge twice explicitly
     builder.add_edge(s1, s2);
-    builder.add_edge(s1, s2); // Duplicate
+    builder.add_edge(s1, s2);
 
-    // Use build_unchecked since we're testing structural duplicate detection
     match builder.build_unchecked() {
         Err(TopologyError::DuplicateEdge { from, to }) => {
             assert_eq!(from, s1);
@@ -95,16 +87,12 @@ fn test_disconnected_stages_detection() {
     let _s1 = builder.add_stage(Some("source".to_string()));
     let _s2 = builder.add_stage(Some("transform".to_string()));
 
-    // Create a disconnected stage by resetting before creating it
     builder.reset_current();
     let _s3 = builder.add_stage(Some("disconnected".to_string()));
-    // s3 is not connected to anything
 
-    // Use build_unchecked since we're testing structural disconnected detection
     match builder.build_unchecked() {
         Err(TopologyError::DisconnectedStages { stages }) => {
             assert_eq!(stages.len(), 1);
-            // The disconnected stage should be s3
         }
         Ok(_) => panic!("Expected disconnected stage detection to fail"),
         Err(e) => panic!("Unexpected error: {e}"),
@@ -116,7 +104,6 @@ fn test_complex_topology_metrics() {
     let mut builder = TopologyBuilder::new();
     let source = builder.add_stage(Some("source".to_string()));
 
-    // Create transforms separately (no auto-connection)
     builder.reset_current();
     let t1 = builder.add_stage(Some("transform1".to_string()));
     builder.reset_current();
@@ -124,21 +111,17 @@ fn test_complex_topology_metrics() {
     builder.reset_current();
     let t3 = builder.add_stage(Some("transform3".to_string()));
 
-    // Fan-out: manually connect source to all transforms
     builder.add_edge(source, t1);
     builder.add_edge(source, t2);
     builder.add_edge(source, t3);
 
-    // Create sink separately
     builder.reset_current();
     let sink = builder.add_stage(Some("sink".to_string()));
 
-    // Fan-in: connect all transforms to sink
     builder.add_edge(t1, sink);
     builder.add_edge(t2, sink);
     builder.add_edge(t3, sink);
 
-    // Use build_unchecked since we're testing structural metrics
     match builder.build_unchecked() {
         Ok(topology) => {
             let metrics = topology.metrics();
@@ -146,9 +129,9 @@ fn test_complex_topology_metrics() {
             assert_eq!(metrics.num_edges, 6);
             assert_eq!(metrics.num_sources, 1);
             assert_eq!(metrics.num_sinks, 1);
-            assert_eq!(metrics.max_fan_out, 3); // source fans out to 3
-            assert_eq!(metrics.max_fan_in, 3); // sink has 3 inputs
-            assert_eq!(metrics.max_depth, 2); // source -> transform -> sink
+            assert_eq!(metrics.max_fan_out, 3);
+            assert_eq!(metrics.max_fan_in, 3);
+            assert_eq!(metrics.max_depth, 2);
         }
         Err(e) => panic!("Unexpected error: {e}"),
     }
@@ -158,23 +141,18 @@ fn test_complex_topology_metrics() {
 fn test_isolated_node_detection() {
     let mut builder = TopologyBuilder::new();
 
-    // Create a connected component
     let _s1 = builder.add_stage(Some("stage1".to_string()));
     let s2 = builder.add_stage(Some("stage2".to_string()));
 
-    // Create an isolated node
     builder.reset_current();
     let _isolated = builder.add_stage(Some("isolated".to_string()));
 
-    // Create another connected component
     builder.reset_current();
     let s4 = builder.add_stage(Some("stage4".to_string()));
     let _s5 = builder.add_stage(Some("stage5".to_string()));
 
-    // Connect the first two components
     builder.add_edge(s2, s4);
 
-    // Use build_unchecked since we're testing structural isolated node detection
     match builder.build_unchecked() {
         Err(TopologyError::DisconnectedStages { stages }) => {
             assert_eq!(stages.len(), 1);
@@ -186,40 +164,31 @@ fn test_isolated_node_detection() {
 
 #[test]
 fn test_document_processor_retry_pattern() {
-    // Test the document processing retry pattern from FLOWIP-082
     let mut builder = TopologyBuilder::new();
 
-    // Create stages
     let source = builder.add_stage(Some("source".to_string()));
     let validator = builder.add_stage(Some("validator".to_string()));
-    builder.reset_current(); // Break chain to control edges manually
+    builder.reset_current();
     let storage = builder.add_stage(Some("storage".to_string()));
 
-    // Create fixer stage separately to control edges
     builder.reset_current();
     let fixer = builder.add_stage(Some("fixer".to_string()));
 
-    // Main flow: source -> validator -> storage
     builder.add_edge(validator, storage);
 
-    // Retry flow
-    builder.add_edge(validator, fixer); // Failed docs go to fixer
-    builder.add_edge(fixer, validator); // Fixed docs return to validator (cycle!)
+    builder.add_edge(validator, fixer);
+    builder.add_edge(fixer, validator);
 
-    // Use build_unchecked since we're testing structural retry pattern
     match builder.build_unchecked() {
         Ok(topology) => {
-            // Verify the topology structure
             assert_eq!(topology.num_stages(), 4);
 
-            // Verify main flow
             assert_eq!(topology.downstream_stages(source), vec![validator]);
             assert!(topology.downstream_stages(validator).contains(&storage));
             assert!(topology.downstream_stages(validator).contains(&fixer));
 
-            // Verify retry cycle
             assert_eq!(topology.downstream_stages(fixer), vec![validator]);
-            assert_eq!(topology.upstream_stages(validator).len(), 2); // from source and fixer
+            assert_eq!(topology.upstream_stages(validator).len(), 2);
         }
         Err(e) => panic!("Document processor pattern should be structurally valid, but got: {e}"),
     }

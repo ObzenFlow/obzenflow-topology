@@ -4,10 +4,10 @@
 Studio. Native Rust and WebAssembly applications use it to describe pipelines,
 validate their wiring, and exchange the same topology as JSON.
 
-- Model stages, directed connections, and composite subgraphs with named ports.
+- Model stages, directed connections, and composite subgraphs with named inputs and outputs.
 - Check that connections are valid and every stage lies on a source-to-sink path.
 - Query neighbouring stages and identify feedback loops.
-- Carry typed metadata for stage status, middleware, contracts, and event types.
+- Carry typed metadata for stage status, middleware, contracts, event types, and the ports that stages use to reach outside systems.
 
 Pipeline execution is handled by the ObzenFlow runtime.
 
@@ -15,7 +15,7 @@ Pipeline execution is handled by the ObzenFlow runtime.
 
 ```toml
 [dependencies]
-obzenflow-topology = "0.7"
+obzenflow-topology = "0.9"
 ```
 
 Serde support is included. The crate works on native targets and

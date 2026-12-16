@@ -3,17 +3,18 @@
 // https://obzenflow.dev
 
 use crate::stages::StageId;
-use crate::types::{CompositePortRef, ContractInfo, EdgeTypingInfo};
+use crate::types::{CompositeBoundaryRef, ContractInfo, EdgeTypingInfo};
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
-/// Edge direction kind - preserves operator semantics (`|>` vs `<|`)
+/// `EdgeKind` is the kind of a `DirectedEdge`. Its `Display` text is the flow operator of
+/// that kind, `|>` or `<|`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EdgeKind {
-    /// Forward data flow (a |> b)
+    /// `Forward` is the kind of an edge written as `a |> b`, with `a` as `from` and `b` as `to`.
     Forward,
-    /// Backward data flow / backpressure (a <| b)
+    /// `Backward` is the kind of an edge written as `a <| b`, with `b` as `from` and `a` as `to`.
     Backward,
 }
 
@@ -26,18 +27,8 @@ impl std::fmt::Display for EdgeKind {
     }
 }
 
-/// Directed edge - explicit flow direction between stages.
-///
-/// Structural fields (`from`, `to`, `kind`) drive validation and traversal.
-/// `backpressure`, `contracts`, and `typing` are optional product annotations
-/// populated during flow build. `composite_ports` is the reviewed structural
-/// exception: it names a validated graph cut consumed by runtime boundary
-/// classification (FLOWIP-128a B4). Generic edge identity and traversal still
-/// use only the physical triple.
-///
-/// Equality and hashing intentionally consider only the structural triple
-/// `(from, to, kind)`. Two edges with the same endpoints but different
-/// annotations are treated as the same edge for deduplication purposes.
+/// `DirectedEdge` is an edge from the stage `from` to the stage `to`.
+/// Two edges are equal, and have the same hash, when they have the same `from`, `to` and `kind`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct DirectedEdge {
@@ -45,26 +36,20 @@ pub struct DirectedEdge {
     pub to: StageId,
     pub kind: EdgeKind,
 
-    /// Resolved transport policy, present before the first event or metric.
-    /// Omitted when this edge has no backpressure plan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backpressure: Option<crate::BackpressureInfo>,
 
-    /// Structural contracts attached to this edge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contracts: Option<Vec<ContractInfo>>,
 
-    /// Derived per-edge payload typing projection (FLOWIP-114b).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub typing: Option<EdgeTypingInfo>,
 
-    /// Named composite ports crossed by this physical edge (FLOWIP-128a B3).
-    ///
-    /// The binding is excluded from physical-edge equality and hashing so it
-    /// cannot duplicate an edge. A vector is required because one
-    /// composite-to-composite edge crosses two independently named ports.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub composite_ports: Vec<CompositePortRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_output: Option<CompositeBoundaryRef>,
+
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_input: Option<CompositeBoundaryRef>,
 }
 
 impl DirectedEdge {
@@ -76,7 +61,8 @@ impl DirectedEdge {
             backpressure: None,
             contracts: None,
             typing: None,
-            composite_ports: Vec::new(),
+            from_output: None,
+            to_input: None,
         }
     }
 
@@ -90,8 +76,13 @@ impl DirectedEdge {
         self
     }
 
-    pub fn with_composite_ports(mut self, ports: Vec<CompositePortRef>) -> Self {
-        self.composite_ports = ports;
+    pub fn with_from_output(mut self, output: CompositeBoundaryRef) -> Self {
+        self.from_output = Some(output);
+        self
+    }
+
+    pub fn with_to_input(mut self, input: CompositeBoundaryRef) -> Self {
+        self.to_input = Some(input);
         self
     }
 }

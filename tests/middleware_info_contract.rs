@@ -105,7 +105,7 @@ fn limiter() -> MiddlewareDetailsInfo {
 fn attachment(id: u128, details: MiddlewareDetailsInfo) -> MiddlewareAttachmentInfo {
     MiddlewareAttachmentInfo {
         key: MiddlewareAttachmentKey::from_bytes(id.to_be_bytes()),
-        label: "rate_limiter".into(), // deliberately collides with observer/custom labels
+        label: "rate_limiter".into(),
         authored_site: MiddlewareAuthoredSite::Effect {
             effect_type: "payments.authorize".into(),
         },
@@ -176,7 +176,7 @@ fn every_family_preserves_all_binding_information_and_provenance() {
             name: "custom-family".into()
         }
     );
-    assert!(!wire.contains("***redacted***")); // redaction has a typed marker, not a magic text value
+    assert!(!wire.contains("***redacted***"));
 }
 
 #[test]
@@ -372,11 +372,9 @@ fn stage_replacement_rejects_invalid_information_atomically() {
     .unwrap();
     let before = serde_json::to_value(&topology).unwrap();
     let invalid_memberships = [
-        // Public attachment vectors must not bypass the checked boundary.
         MiddlewareInfo {
             attachments: vec![attachment(3, limiter()), attachment(3, limiter())],
         },
-        // A valid membership can still collide with a different stage.
         MiddlewareInfo::try_new(vec![attachment(2, limiter())]).unwrap(),
         MiddlewareInfo {
             attachments: vec![attachment(
@@ -397,7 +395,6 @@ fn stage_replacement_rejects_invalid_information_atomically() {
         assert_eq!(serde_json::to_value(&topology).unwrap(), before);
     }
 
-    // Reusing this stage's own key is legal; the previous record is returned.
     let replacement = source.clone().with_status(StageStatus::Running);
     let previous = topology.replace_stage_info(replacement).unwrap().unwrap();
     assert_eq!(

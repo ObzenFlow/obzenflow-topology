@@ -2,18 +2,16 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
-//! Stage shapes define connectivity patterns in the topology
-
 use crate::stages::StageId;
 use core::fmt;
 
-/// Port identifier - composite of stage ID and local port number
+/// `PortId` is the id of one inlet or outlet of a stage.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub struct PortId {
     pub stage: StageId,
-    pub port: usize, // 0, 1, 2... within that stage
+    pub port: usize,
 }
 
 impl PortId {
@@ -28,27 +26,27 @@ impl fmt::Display for PortId {
     }
 }
 
-/// Shape defines the connectivity of a stage
+/// `Shape` is the set of inlets and outlets of a stage.
 #[derive(Debug, Clone)]
 pub enum Shape {
-    /// No inlets, one outlet (generates events)
+    /// `Source` is the shape of a stage with no inlet and one outlet.
     Source { out: PortId },
 
-    /// One inlet, one outlet (transforms events)
+    /// `Flow` is the shape of a stage with one inlet and one outlet.
     Flow { in_port: PortId, out: PortId },
 
-    /// One inlet, no outlets (consumes events)
+    /// `Sink` is the shape of a stage with one inlet and no outlet.
     Sink { in_port: PortId },
 
-    /// One inlet, multiple outlets (splits stream)
+    /// `Broadcast` is the shape of a stage with one inlet and a list of outlets.
     Broadcast { in_port: PortId, outs: Vec<PortId> },
 
-    /// Multiple inlets, one outlet (merges streams)
+    /// `Merge` is the shape of a stage with a list of inlets and one outlet.
     Merge { ins: Vec<PortId>, out: PortId },
 }
 
 impl Shape {
-    /// Get all inlet ports
+    /// `Shape::inlets` returns the inlets of the shape.
     pub fn inlets(&self) -> Vec<&PortId> {
         match self {
             Shape::Source { .. } => vec![],
@@ -59,7 +57,7 @@ impl Shape {
         }
     }
 
-    /// Get all outlet ports
+    /// `Shape::outlets` returns the outlets of the shape.
     pub fn outlets(&self) -> Vec<&PortId> {
         match self {
             Shape::Source { out } => vec![out],
@@ -70,14 +68,15 @@ impl Shape {
         }
     }
 
-    /// Create a source shape for the given stage
+    /// `Shape::new_source` builds a `Source` shape for `stage`, with its outlet at port 0.
     pub fn new_source(stage: StageId) -> Self {
         Shape::Source {
             out: PortId::new(stage, 0),
         }
     }
 
-    /// Create a flow shape for the given stage
+    /// `Shape::new_flow` builds a `Flow` shape for `stage`, with its inlet at port 0 and its
+    /// outlet at port 1.
     pub fn new_flow(stage: StageId) -> Self {
         Shape::Flow {
             in_port: PortId::new(stage, 0),
@@ -85,7 +84,7 @@ impl Shape {
         }
     }
 
-    /// Create a sink shape for the given stage
+    /// `Shape::new_sink` builds a `Sink` shape for `stage`, with its inlet at port 0.
     pub fn new_sink(stage: StageId) -> Self {
         Shape::Sink {
             in_port: PortId::new(stage, 0),

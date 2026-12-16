@@ -7,6 +7,7 @@ pub mod contract;
 pub mod join;
 pub mod middleware;
 pub mod scc_id;
+mod stage_port;
 pub mod stage_type;
 pub mod status;
 pub mod subgraphs;
@@ -14,14 +15,11 @@ pub mod typing;
 
 use obzenflow_idkit::Id;
 
-// Domain marker type for stages in the topology
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Stage;
 
-// Type alias for stage identifiers using phantom-typed ID
 pub type StageId = Id<Stage>;
 
-// Re-export stage type enums and the canonical annotation types.
 pub use backpressure::BackpressureInfo;
 pub use contract::ContractInfo;
 pub use join::JoinMetadataInfo;
@@ -32,11 +30,17 @@ pub use middleware::{
     SettingProvenanceInfo, SettingSubject, SettingValueInfo,
 };
 pub use scc_id::SccId;
+pub(crate) use stage_port::check_stage_ports;
+pub use stage_port::{
+    Acks, AddressPart, AskRequest, DeliverRequest, EffectType, EventType, ExternalPortInfo,
+    MethodName, PortName, PortRelation, PortRelationInfo, PortRowError, ReadRequest,
+    ReceiveRequest, RequestGuarantee, RequestOutcome, SystemAddress, TypeName,
+};
 pub use stage_type::{StageRole, StageType};
 pub use status::StageStatus;
 pub use subgraphs::{
-    BoundaryPortSpec, CompositePortRef, PortDirection, StageSubgraphMembership,
-    SubgraphInternalEdge, TopologySubgraphInfo,
+    BoundarySpec, CompositeBoundaryRef, StageSubgraphMembership, SubgraphInternalEdge,
+    TopologySubgraphInfo,
 };
 pub use typing::{
     EdgeTypingInfo, EdgeTypingLabelSource, EdgeTypingRole, StageTypingInfo, TypeHintInfo,

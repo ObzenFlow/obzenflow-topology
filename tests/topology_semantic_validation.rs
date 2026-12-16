@@ -7,7 +7,6 @@ use obzenflow_topology::{DirectedEdge, EdgeKind, StageInfo, StageType, Topology,
 mod common;
 use common::next_stage_id;
 
-/// Helper to build a StageInfo with given type
 fn mk_stage(name: &str, stage_type: StageType) -> StageInfo {
     let id = next_stage_id();
     StageInfo::new(id, name.to_string(), stage_type)
@@ -15,7 +14,6 @@ fn mk_stage(name: &str, stage_type: StageType) -> StageInfo {
 
 #[test]
 fn test_semantic_valid_source_processor_sink() {
-    // FiniteSource -> Transform -> Sink should be fully valid
     let source = mk_stage("source", StageType::FiniteSource);
     let proc = mk_stage("proc", StageType::Transform);
     let sink = mk_stage("sink", StageType::Sink);
@@ -28,14 +26,12 @@ fn test_semantic_valid_source_processor_sink() {
 
     let topo = Topology::new(stages, edges).expect("valid source->proc->sink topology");
 
-    // Semantic sources/sinks should match roles
     assert_eq!(topo.semantic_source_stages(), vec![source.id]);
     assert_eq!(topo.semantic_sink_stages(), vec![sink.id]);
 }
 
 #[test]
 fn test_semantic_sink_to_source_forward_rejected() {
-    // Sink |> Source should be rejected by semantic validation
     let sink = mk_stage("sink", StageType::Sink);
     let source = mk_stage("source", StageType::FiniteSource);
 
@@ -60,7 +56,6 @@ fn test_semantic_sink_to_source_forward_rejected() {
 
 #[test]
 fn test_semantic_no_sources_error() {
-    // Transform -> Sink with no Producer should trigger NoSources
     let proc = mk_stage("proc", StageType::Transform);
     let sink = mk_stage("sink", StageType::Sink);
 
@@ -76,7 +71,6 @@ fn test_semantic_no_sources_error() {
 
 #[test]
 fn test_semantic_no_sinks_error() {
-    // Source -> Transform with no Consumer should trigger NoSinks
     let source = mk_stage("source", StageType::FiniteSource);
     let proc = mk_stage("proc", StageType::Transform);
 
@@ -92,8 +86,6 @@ fn test_semantic_no_sinks_error() {
 
 #[test]
 fn test_semantic_unreachable_stages_error() {
-    // Component 1: Source1 -> Proc1 (valid)
-    // Component 2: Proc2 -> Sink2 (disconnected from any Producer)
     let source1 = mk_stage("source1", StageType::FiniteSource);
     let proc1 = mk_stage("proc1", StageType::Transform);
     let proc2 = mk_stage("proc2", StageType::Transform);
@@ -107,7 +99,6 @@ fn test_semantic_unreachable_stages_error() {
 
     match Topology::new(stages, edges) {
         Err(TopologyError::UnreachableStages { stages }) => {
-            // Both proc2 and sink2 are unreachable from any Producer
             assert!(stages.contains(&proc2.id));
             assert!(stages.contains(&sink2.id));
         }
@@ -118,7 +109,6 @@ fn test_semantic_unreachable_stages_error() {
 
 #[test]
 fn test_semantic_unproductive_stages_error() {
-    // Source -> Proc1 (-> Sink), and Source -> Proc2 (no path to any Sink)
     let source = mk_stage("source", StageType::FiniteSource);
     let proc1 = mk_stage("proc1", StageType::Transform);
     let proc2 = mk_stage("proc2", StageType::Transform);
@@ -133,10 +123,7 @@ fn test_semantic_unproductive_stages_error() {
 
     match Topology::new(stages, edges) {
         Err(TopologyError::UnproductiveStages { stages }) => {
-            // proc2 cannot reach any Consumer
             assert!(stages.contains(&proc2.id));
-            // Source may also be considered unproductive if it can't reach a sink via that branch,
-            // but we only assert proc2 is included.
         }
         Ok(_) => panic!("Expected UnproductiveStages error"),
         Err(e) => panic!("Unexpected error: {e}"),

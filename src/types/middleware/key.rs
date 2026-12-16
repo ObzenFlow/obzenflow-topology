@@ -6,8 +6,8 @@ use super::MiddlewareInfoError;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{fmt, str::FromStr};
 
-/// Opaque resolved-binding identity, scoped to its owning topology.
-/// The wire spelling is canonical ULID text; the bytes have no timestamp meaning.
+/// `MiddlewareAttachmentKey` is the key of one middleware attachment in its topology. Its text
+/// form is an uppercase ULID, and no code reads the time part of the ULID.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MiddlewareAttachmentKey([u8; 16]);
 

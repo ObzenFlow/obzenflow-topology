@@ -3,8 +3,8 @@
 // https://obzenflow.dev
 
 use obzenflow_topology::{
-    BoundaryPortSpec, CompositePortRef, DirectedEdge, EdgeKind, PortDirection, StageId, StageInfo,
-    StageType, Topology, TopologySubgraphInfo, ValidationLevel,
+    BoundarySpec, CompositeBoundaryRef, DirectedEdge, EdgeKind, StageId, StageInfo, StageType,
+    Topology, TopologySubgraphInfo, ValidationLevel,
 };
 
 fn stage_id(n: u128) -> StageId {
@@ -21,16 +21,14 @@ fn fixture(
     let sink = stage_id(4);
     let composite = "test:branch";
 
-    let input_refs = if annotate_input {
-        vec![CompositePortRef::new(composite, "in")]
-    } else {
-        Vec::new()
-    };
-    let output_refs = if annotate_output {
-        vec![CompositePortRef::new(composite, "out")]
-    } else {
-        Vec::new()
-    };
+    let mut into_branch = DirectedEdge::new(source, entry, EdgeKind::Forward);
+    if annotate_input {
+        into_branch = into_branch.with_to_input(CompositeBoundaryRef::new(composite, "in"));
+    }
+    let mut out_of_branch = DirectedEdge::new(exit, sink, EdgeKind::Forward);
+    if annotate_output {
+        out_of_branch = out_of_branch.with_from_output(CompositeBoundaryRef::new(composite, "out"));
+    }
 
     let topology = Topology::new_unvalidated(
         vec![
@@ -40,9 +38,9 @@ fn fixture(
             StageInfo::new(sink, "sink", StageType::Sink),
         ],
         vec![
-            DirectedEdge::new(source, entry, EdgeKind::Forward).with_composite_ports(input_refs),
+            into_branch,
             DirectedEdge::new(entry, exit, EdgeKind::Forward),
-            DirectedEdge::new(exit, sink, EdgeKind::Forward).with_composite_ports(output_refs),
+            out_of_branch,
         ],
     )
     .expect("structural topology")
@@ -57,22 +55,18 @@ fn fixture(
         vec![exit],
         true,
     )
-    .with_boundary_ports(vec![
-        BoundaryPortSpec::new(
-            "in",
-            PortDirection::Input,
-            entry,
-            vec!["test.input.v1".into()],
-            true,
-        ),
-        BoundaryPortSpec::new(
-            "out",
-            PortDirection::Output,
-            exit,
-            vec!["test.output.v1".into()],
-            true,
-        ),
-    ])]);
+    .with_inputs(vec![BoundarySpec::new(
+        "in",
+        entry,
+        vec!["test.input.v1".into()],
+        true,
+    )])
+    .with_outputs(vec![BoundarySpec::new(
+        "out",
+        exit,
+        vec!["test.output.v1".into()],
+        true,
+    )])]);
 
     (topology, source, entry, exit, sink)
 }
@@ -82,7 +76,7 @@ fn named_cut_bindings_validate() {
     let (topology, ..) = fixture(true, true);
     topology
         .validate_with_level(ValidationLevel::Structural)
-        .expect("every crossing edge has the correct named port");
+        .expect("every crossing edge names its input or output");
 }
 
 #[test]
@@ -90,17 +84,17 @@ fn crossing_edge_without_binding_fails_loud() {
     let (topology, ..) = fixture(true, false);
     let error = topology
         .validate_with_level(ValidationLevel::Structural)
-        .expect_err("unbound output cut must fail");
-    assert!(error.to_string().contains("has no named port binding"));
+        .expect_err("an output cut that names nothing must fail");
+    assert!(error.to_string().contains("names no input or output"));
 
     let wire = serde_json::to_value(&topology).unwrap();
     let error = serde_json::from_value::<Topology>(wire)
-        .expect_err("unbound 0.5.1 graph cuts must fail during deserialization");
-    assert!(error.to_string().contains("has no named port binding"));
+        .expect_err("a graph cut that names nothing must fail during deserialization");
+    assert!(error.to_string().contains("names no input or output"));
 }
 
 #[test]
-fn internal_edge_cannot_claim_a_boundary_port() {
+fn internal_edge_boundary_ref_refused() {
     let (topology, source, entry, exit, sink) = fixture(true, true);
     let subgraphs = topology.subgraphs().to_vec();
     let malformed = Topology::new_unvalidated(
@@ -112,11 +106,11 @@ fn internal_edge_cannot_claim_a_boundary_port() {
         ],
         vec![
             DirectedEdge::new(source, entry, EdgeKind::Forward)
-                .with_composite_ports(vec![CompositePortRef::new("test:branch", "in")]),
+                .with_to_input(CompositeBoundaryRef::new("test:branch", "in")),
             DirectedEdge::new(entry, exit, EdgeKind::Forward)
-                .with_composite_ports(vec![CompositePortRef::new("test:branch", "out")]),
+                .with_from_output(CompositeBoundaryRef::new("test:branch", "out")),
             DirectedEdge::new(exit, sink, EdgeKind::Forward)
-                .with_composite_ports(vec![CompositePortRef::new("test:branch", "out")]),
+                .with_from_output(CompositeBoundaryRef::new("test:branch", "out")),
         ],
     )
     .expect("structural topology")
@@ -125,16 +119,15 @@ fn internal_edge_cannot_claim_a_boundary_port() {
     let error = malformed
         .validate_composite_boundaries()
         .expect_err("internal annotation must fail");
-    assert!(error.to_string().contains("does not cross output port"));
+    assert!(error.to_string().contains("does not cross output 'out'"));
 }
 
 #[test]
 fn overlapping_payload_ownership_fails_loud() {
     let (topology, source, entry, exit, sink) = fixture(true, true);
     let mut subgraph = topology.subgraphs()[0].clone();
-    subgraph.boundary_ports.push(BoundaryPortSpec::new(
+    subgraph.outputs.push(BoundarySpec::new(
         "also_out",
-        PortDirection::Output,
         exit,
         vec!["test.output.v1".into()],
         false,
@@ -153,8 +146,8 @@ fn overlapping_payload_ownership_fails_loud() {
 
     let error = malformed
         .validate_composite_boundaries()
-        .expect_err("one payload cannot have two same-direction owners");
-    assert!(error.to_string().contains("owned by both output ports"));
+        .expect_err("one payload cannot have two owners on one side");
+    assert!(error.to_string().contains("owned by both outputs"));
 }
 
 #[test]
@@ -191,28 +184,20 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         vec![completed, failed],
         true,
     )
-    .with_boundary_ports(vec![
-        BoundaryPortSpec::new(
-            "commands",
-            PortDirection::Input,
-            branch_entry,
-            vec!["checkout.command.v1".into()],
-            true,
-        ),
-        BoundaryPortSpec::new(
+    .with_inputs(vec![BoundarySpec::new(
+        "commands",
+        branch_entry,
+        vec!["checkout.command.v1".into()],
+        true,
+    )])
+    .with_outputs(vec![
+        BoundarySpec::new(
             "completed",
-            PortDirection::Output,
             completed,
             vec!["checkout.completed.v1".into()],
             true,
         ),
-        BoundaryPortSpec::new(
-            "failed",
-            PortDirection::Output,
-            failed,
-            vec!["checkout.failed.v1".into()],
-            false,
-        ),
+        BoundarySpec::new("failed", failed, vec!["checkout.failed.v1".into()], false),
     ]);
     let audit = TopologySubgraphInfo::new(
         "audit:orders",
@@ -225,28 +210,22 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         vec![audit_exit],
         true,
     )
-    .with_boundary_ports(vec![
-        BoundaryPortSpec::new(
-            "in",
-            PortDirection::Input,
-            audit_entry,
-            vec!["checkout.completed.v1".into()],
-            true,
-        ),
-        BoundaryPortSpec::new(
-            "out",
-            PortDirection::Output,
-            audit_exit,
-            vec!["audit.recorded.v1".into()],
-            true,
-        ),
-    ]);
+    .with_inputs(vec![BoundarySpec::new(
+        "in",
+        audit_entry,
+        vec!["checkout.completed.v1".into()],
+        true,
+    )])
+    .with_outputs(vec![BoundarySpec::new(
+        "out",
+        audit_exit,
+        vec!["audit.recorded.v1".into()],
+        true,
+    )]);
 
-    let crossing = DirectedEdge::new(completed, audit_entry, EdgeKind::Forward)
-        .with_composite_ports(vec![
-            CompositePortRef::new("saga:checkout", "completed"),
-            CompositePortRef::new("audit:orders", "in"),
-        ]);
+    let bridge = DirectedEdge::new(completed, audit_entry, EdgeKind::Forward)
+        .with_from_output(CompositeBoundaryRef::new("saga:checkout", "completed"))
+        .with_to_input(CompositeBoundaryRef::new("audit:orders", "in"));
     let topology = Topology::new_unvalidated(
         vec![
             StageInfo::new(source, "source", StageType::FiniteSource),
@@ -259,15 +238,15 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         ],
         vec![
             DirectedEdge::new(source, branch_entry, EdgeKind::Forward)
-                .with_composite_ports(vec![CompositePortRef::new("saga:checkout", "commands")]),
+                .with_to_input(CompositeBoundaryRef::new("saga:checkout", "commands")),
             DirectedEdge::new(branch_entry, completed, EdgeKind::Forward),
             DirectedEdge::new(branch_entry, failed, EdgeKind::Forward),
-            crossing,
+            bridge,
             DirectedEdge::new(failed, sink, EdgeKind::Forward)
-                .with_composite_ports(vec![CompositePortRef::new("saga:checkout", "failed")]),
+                .with_from_output(CompositeBoundaryRef::new("saga:checkout", "failed")),
             DirectedEdge::new(audit_entry, audit_exit, EdgeKind::Forward),
             DirectedEdge::new(audit_exit, sink, EdgeKind::Forward)
-                .with_composite_ports(vec![CompositePortRef::new("audit:orders", "out")]),
+                .with_from_output(CompositeBoundaryRef::new("audit:orders", "out")),
         ],
     )
     .unwrap()
@@ -277,7 +256,7 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         .expect("named multi-output and composite-to-composite cuts validate");
 
     let mut wire = serde_json::to_value(&topology).unwrap();
-    let crossing = wire["edges"]
+    let bridge = wire["edges"]
         .as_array()
         .unwrap()
         .iter()
@@ -287,30 +266,36 @@ fn canonical_json_pins_multi_output_and_composite_to_composite_cut_refs() {
         })
         .unwrap();
     assert_eq!(
-        crossing["composite_ports"],
-        serde_json::json!([
-            {"subgraph_id": "saga:checkout", "port_name": "completed"},
-            {"subgraph_id": "audit:orders", "port_name": "in"}
-        ])
+        bridge["from_output"],
+        serde_json::json!({"subgraph_id": "saga:checkout", "name": "completed"})
+    );
+    assert_eq!(
+        bridge["to_input"],
+        serde_json::json!({"subgraph_id": "audit:orders", "name": "in"})
     );
     let payloads: Vec<_> = wire["subgraphs"]
         .as_array()
         .unwrap()
         .iter()
-        .flat_map(|subgraph| subgraph["boundary_ports"].as_array().unwrap())
-        .flat_map(|port| port["payload_event_types"].as_array().unwrap())
+        .flat_map(|subgraph| {
+            let inputs = subgraph["inputs"].as_array().unwrap();
+            let outputs = subgraph["outputs"].as_array().unwrap();
+            inputs.iter().chain(outputs)
+        })
+        .flat_map(|spec| spec["payload_event_types"].as_array().unwrap())
         .filter_map(serde_json::Value::as_str)
         .collect();
     assert!(payloads.contains(&"checkout.completed.v1"));
     assert!(!payloads.iter().any(|payload| payload.contains(".v1.v1")));
 
-    serde_json::from_value::<Topology>(wire.clone())
-        .expect("a complete 0.5.1 graph cut round-trips");
+    serde_json::from_value::<Topology>(wire.clone()).expect("a complete graph cut round-trips");
 
     for edge in wire["edges"].as_array_mut().unwrap() {
-        edge.as_object_mut().unwrap().remove("composite_ports");
+        let edge = edge.as_object_mut().unwrap();
+        edge.remove("from_output");
+        edge.remove("to_input");
     }
     let error = serde_json::from_value::<Topology>(wire)
-        .expect_err("a 0.5.0 graph without cut bindings must be regenerated");
-    assert!(error.to_string().contains("has no named port binding"));
+        .expect_err("a graph whose cuts name nothing must be regenerated");
+    assert!(error.to_string().contains("names no input or output"));
 }

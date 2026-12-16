@@ -9,8 +9,6 @@ use obzenflow_topology::validation::TopologyError;
 fn test_empty_topology() {
     let builder = TopologyBuilder::new();
 
-    // Use build_unchecked since we're testing structural behavior
-    // Full validation would reject empty topology (no sources/sinks)
     match builder.build_unchecked() {
         Ok(topology) => {
             assert!(topology.is_empty());
@@ -29,14 +27,12 @@ fn test_minimum_valid_pipeline() {
     let transform = builder.add_stage(Some("transform".to_string()));
     let sink = builder.add_stage(Some("sink".to_string()));
 
-    // Use build_unchecked since we're testing structural traversal
     match builder.build_unchecked() {
         Ok(topology) => {
             assert_eq!(topology.num_stages(), 3);
             assert_eq!(topology.source_stages(), vec![source]);
             assert_eq!(topology.sink_stages(), vec![sink]);
             assert_eq!(topology.metrics().num_edges, 2);
-            // Verify the transform is neither source nor sink
             assert!(!topology.source_stages().contains(&transform));
             assert!(!topology.sink_stages().contains(&transform));
         }
@@ -48,7 +44,6 @@ fn test_minimum_valid_pipeline() {
 fn test_diamond_topology() {
     let mut builder = TopologyBuilder::new();
 
-    // Create diamond shape: source -> (a, b) -> sink
     let source = builder.add_stage(Some("source".to_string()));
 
     builder.reset_current();
@@ -58,13 +53,11 @@ fn test_diamond_topology() {
     builder.reset_current();
     let sink = builder.add_stage(Some("sink".to_string()));
 
-    // Connect the diamond
     builder.add_edge(source, a);
     builder.add_edge(source, b);
     builder.add_edge(a, sink);
     builder.add_edge(b, sink);
 
-    // Use build_unchecked since we're testing structural diamond shape
     match builder.build_unchecked() {
         Ok(topology) => {
             assert_eq!(topology.num_stages(), 4);
@@ -79,14 +72,11 @@ fn test_diamond_topology() {
 
 #[test]
 fn test_self_loop_forbidden() {
-    // Self-loops are explicitly forbidden (unlike multi-stage cycles which are allowed)
     let mut builder = TopologyBuilder::new();
     let stage = builder.add_stage(Some("self_loop".to_string()));
 
-    // Create self-loop
     builder.add_edge(stage, stage);
 
-    // Use build_unchecked since we're testing structural self-loop rejection
     match builder.build_unchecked() {
         Ok(_) => panic!("Self-loops should be forbidden"),
         Err(TopologyError::SelfCycle { stage }) => {
@@ -100,7 +90,6 @@ fn test_self_loop_forbidden() {
 fn test_multiple_sources_and_sinks() {
     let mut builder = TopologyBuilder::new();
 
-    // Create two separate pipelines
     let s1 = builder.add_stage(Some("source1".to_string()));
     let _t1 = builder.add_stage(Some("transform1".to_string()));
     let _sink1 = builder.add_stage(Some("sink1".to_string()));
@@ -110,15 +99,13 @@ fn test_multiple_sources_and_sinks() {
     let _t2 = builder.add_stage(Some("transform2".to_string()));
     let _sink2 = builder.add_stage(Some("sink2".to_string()));
 
-    // Connect them with a cross-edge to avoid disconnected error
     builder.add_edge(s1, s2);
 
-    // Use build_unchecked since we're testing structural multiple pipelines
     match builder.build_unchecked() {
         Ok(topology) => {
             assert_eq!(topology.num_stages(), 6);
-            assert_eq!(topology.source_stages().len(), 1); // Only s1 is a true source now
-            assert_eq!(topology.sink_stages().len(), 2); // Two sinks
+            assert_eq!(topology.source_stages().len(), 1);
+            assert_eq!(topology.sink_stages().len(), 2);
         }
         Err(e) => panic!("Multiple pipelines should be structurally valid: {e}"),
     }
@@ -131,14 +118,11 @@ fn test_stage_name_retrieval() {
     let transform_id = builder.add_stage(Some("transform".to_string()));
     let sink_id = builder.add_stage(Some("sink".to_string()));
 
-    // Use build_unchecked since we're testing stage name retrieval
     match builder.build_unchecked() {
         Ok(topology) => {
             assert_eq!(topology.stage_name(source_id), Some("source"));
             assert_eq!(topology.stage_name(transform_id), Some("transform"));
             assert_eq!(topology.stage_name(sink_id), Some("sink"));
-            // Non-existent ID should return None
-            // (we reuse a fresh builder-generated ID that's not in this topology)
             let mut other_builder = TopologyBuilder::new();
             let non_existent = other_builder.add_stage(Some("other".to_string()));
             assert_eq!(topology.stage_name(non_existent), None);
@@ -154,7 +138,6 @@ fn test_flow_naming() {
     let _transform = builder.add_stage(Some("transform".to_string()));
     let _sink = builder.add_stage(Some("sink".to_string()));
 
-    // Use build_unchecked since we're testing flow naming
     match builder.build_unchecked() {
         Ok(topology) => {
             assert_eq!(topology.flow_name(), "data_ingestion_flow");
@@ -172,13 +155,12 @@ fn test_has_edge_queries() {
     let s2 = builder.add_stage(Some("s2".to_string()));
     let s3 = builder.add_stage(Some("s3".to_string()));
 
-    // Use build_unchecked since we're testing edge queries
     match builder.build_unchecked() {
         Ok(topology) => {
             assert!(topology.has_edge(s1, s2));
             assert!(topology.has_edge(s2, s3));
-            assert!(!topology.has_edge(s1, s3)); // No direct edge
-            assert!(!topology.has_edge(s3, s1)); // Wrong direction
+            assert!(!topology.has_edge(s1, s3));
+            assert!(!topology.has_edge(s3, s1));
         }
         Err(e) => panic!("Unexpected error: {e}"),
     }
