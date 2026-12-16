@@ -6,6 +6,7 @@
 //! traversal do not read these types.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 /// `TypeHintInfo` is the declared type at one position, such as the input of a stage or the
 /// payload of an edge. It is `Unspecified` when there is no declaration, `Exact` for one raw type
@@ -21,7 +22,7 @@ pub enum TypeHintInfo {
 /// `display_type_set` returns the type names as one name, or as a set such as
 /// `{ A | B }`, in their first order and with no repeats.
 pub fn display_type_set<S: AsRef<str>>(names: &[S]) -> Option<String> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let names: Vec<_> = names
         .iter()
         .map(|name| name.as_ref().trim())
@@ -57,34 +58,7 @@ impl TypeHintInfo {
     pub fn display_name(&self) -> Option<String> {
         match self {
             TypeHintInfo::Exact { name } => Some(format_display_name(name)),
-            TypeHintInfo::Mixed { names } => {
-                let mut seen = std::collections::HashSet::new();
-                let members: Vec<_> = names
-                    .iter()
-                    .map(|s| s.trim())
-                    .filter(|name| !name.is_empty() && seen.insert(*name))
-                    .collect();
-                let labels: Vec<_> = members
-                    .iter()
-                    .map(|name| format_display_name(name))
-                    .collect();
-                let mut counts = std::collections::HashMap::new();
-                for label in &labels {
-                    *counts.entry(label.as_str()).or_insert(0usize) += 1;
-                }
-                let labels: Vec<_> = members
-                    .iter()
-                    .zip(&labels)
-                    .map(|(name, label)| {
-                        if counts[label.as_str()] > 1 {
-                            *name
-                        } else {
-                            label.as_str()
-                        }
-                    })
-                    .collect();
-                display_type_set(&labels)
-            }
+            TypeHintInfo::Mixed { names } => display_type_set(&member_labels(names)),
             TypeHintInfo::Unspecified => None,
         }
     }
@@ -163,6 +137,35 @@ pub enum EdgeTypingLabelSource {
     DownstreamInputType,
     DownstreamReferenceType,
     DownstreamStreamType,
+}
+
+fn member_labels(names: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let members: Vec<&str> = names
+        .iter()
+        .map(|name| name.trim())
+        .filter(|name| !name.is_empty() && seen.insert(*name))
+        .collect();
+    let short_names: Vec<String> = members
+        .iter()
+        .map(|name| format_display_name(name))
+        .collect();
+    members
+        .iter()
+        .zip(&short_names)
+        .map(|(name, short_name)| {
+            let repeats = short_names
+                .iter()
+                .filter(|other| *other == short_name)
+                .count()
+                > 1;
+            if repeats {
+                (*name).to_owned()
+            } else {
+                short_name.clone()
+            }
+        })
+        .collect()
 }
 
 fn format_display_name(name: &str) -> String {

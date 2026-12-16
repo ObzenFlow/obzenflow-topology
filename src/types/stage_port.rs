@@ -2,6 +2,11 @@
 // SPDX-FileCopyrightText: 2025-2026 ObzenFlow Contributors
 // https://obzenflow.dev
 
+mod values;
+mod wire;
+
+pub use values::{AddressPart, EffectType, EventType, MethodName, PortName, TypeName};
+
 use super::stage_type::{StageRole, StageType};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -9,7 +14,7 @@ use std::fmt;
 
 /// `ExternalPortInfo` is one port of a stage and the system that the port connects to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "PortRowWire", into = "PortRowWire")]
+#[serde(from = "wire::PortRowWire", into = "wire::PortRowWire")]
 pub struct ExternalPortInfo {
     pub port: PortName,
     pub system: TypeName,
@@ -23,7 +28,7 @@ impl ExternalPortInfo {
     /// the whole system when it has no `::`.
     pub fn system_label(&self) -> &str {
         let system = self.system.as_str();
-        system.rsplit("::").next().unwrap_or(system)
+        system.rsplit_once("::").map_or(system, |(_, label)| label)
     }
 }
 
@@ -158,7 +163,7 @@ impl AskRequest {
 /// `DeliverRequest` is a request that a sink sends through a `delivers` port, with its
 /// guarantee. The framework records the reply to each one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "DeliverRequestWire", into = "DeliverRequestWire")]
+#[serde(from = "wire::DeliverRequestWire", into = "wire::DeliverRequestWire")]
 pub struct DeliverRequest {
     pub effect_type: EffectType,
     pub method: Option<MethodName>,
@@ -217,152 +222,6 @@ pub enum SystemAddress {
         endpoint: AddressPart,
         model: AddressPart,
     },
-}
-
-macro_rules! one_line_type {
-    ($(#[$doc:meta])* $name:ident { $field:ident }, $invalid:ident) => {
-        $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-        #[serde(try_from = "String", into = "String")]
-        pub struct $name {
-            $field: String,
-        }
-
-        impl $name {
-            #[doc = concat!("`", stringify!($name), "::as_str` returns the value as text.")]
-            pub fn as_str(&self) -> &str {
-                &self.$field
-            }
-        }
-
-        impl AsRef<str> for $name {
-            fn as_ref(&self) -> &str {
-                &self.$field
-            }
-        }
-
-        impl TryFrom<String> for $name {
-            type Error = PortRowError;
-
-            fn try_from($field: String) -> Result<Self, PortRowError> {
-                if is_one_line(&$field) {
-                    Ok(Self { $field })
-                } else {
-                    Err(PortRowError::$invalid { value: $field })
-                }
-            }
-        }
-
-        impl TryFrom<&str> for $name {
-            type Error = PortRowError;
-
-            fn try_from(value: &str) -> Result<Self, PortRowError> {
-                Self::try_from(value.to_owned())
-            }
-        }
-
-        impl From<$name> for String {
-            fn from(value: $name) -> Self {
-                value.$field
-            }
-        }
-
-        impl fmt::Display for $name {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str(&self.$field)
-            }
-        }
-    };
-}
-
-one_line_type!(
-    /// `PortName` is the name of a port, such as `PaymentGatewayPort`. It is not empty, has no
-    /// control character and has no space at its start or end.
-    PortName { name },
-    InvalidPortName
-);
-
-one_line_type!(
-    /// `TypeName` is the name of the type of a system, as `std::any::type_name` writes it. It is
-    /// not empty, has no control character and has no space at its start or end.
-    TypeName { name },
-    InvalidTypeName
-);
-
-one_line_type!(
-    /// `MethodName` is the name of a method of a port, such as `authorize`. It is not empty, has
-    /// no control character and has no space at its start or end.
-    MethodName { name },
-    InvalidMethodName
-);
-
-one_line_type!(
-    /// `EventType` is the event type of a fact or of a received event, such as
-    /// `payment.authorized`. It is not empty, has no control character and has no space at its
-    /// start or end.
-    EventType { name },
-    InvalidEventType
-);
-
-one_line_type!(
-    /// `AddressPart` is one part of a `SystemAddress`, such as a host, a table or a model. It is
-    /// not empty, has no control character and has no space at its start or end.
-    AddressPart { part },
-    InvalidAddressPart
-);
-
-/// `EffectType` is the type of a request, such as `payment.authorize`. It has one or more parts
-/// with a dot between them, and it is at most 255 bytes. Each part starts with an ASCII letter or
-/// `_`, has only ASCII letters, digits and `_`, and is at most 64 bytes.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct EffectType {
-    name: String,
-}
-
-impl EffectType {
-    /// `EffectType::as_str` returns the value as text.
-    pub fn as_str(&self) -> &str {
-        &self.name
-    }
-}
-
-impl AsRef<str> for EffectType {
-    fn as_ref(&self) -> &str {
-        &self.name
-    }
-}
-
-impl TryFrom<String> for EffectType {
-    type Error = PortRowError;
-
-    fn try_from(name: String) -> Result<Self, PortRowError> {
-        if is_effect_type(&name) {
-            Ok(Self { name })
-        } else {
-            Err(PortRowError::InvalidEffectType { value: name })
-        }
-    }
-}
-
-impl TryFrom<&str> for EffectType {
-    type Error = PortRowError;
-
-    fn try_from(value: &str) -> Result<Self, PortRowError> {
-        Self::try_from(value.to_owned())
-    }
-}
-
-impl From<EffectType> for String {
-    fn from(value: EffectType) -> Self {
-        value.name
-    }
-}
-
-impl fmt::Display for EffectType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.name)
-    }
 }
 
 /// `PortRowError` is the reason that the topology crate refuses a port row, or a value of one.
@@ -446,217 +305,4 @@ pub(crate) fn check_stage_ports(
         }
     }
     Ok(())
-}
-
-fn is_one_line(value: &str) -> bool {
-    !value.is_empty() && value.trim() == value && !value.chars().any(char::is_control)
-}
-
-fn is_effect_type(value: &str) -> bool {
-    value.len() <= 255
-        && value.split('.').all(|part| {
-            let bytes = part.as_bytes();
-            bytes.len() <= 64
-                && bytes
-                    .first()
-                    .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
-                && bytes
-                    .iter()
-                    .all(|c| c.is_ascii_alphanumeric() || *c == b'_')
-        })
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "relation", rename_all = "snake_case", deny_unknown_fields)]
-enum PortRowWire {
-    Asks {
-        port: PortName,
-        system: TypeName,
-        instance: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        address: Option<SystemAddress>,
-        #[serde(default, skip_serializing_if = "Acks::is_system")]
-        acks: Acks,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        requests: Vec<AskRequest>,
-    },
-    Reads {
-        port: PortName,
-        system: TypeName,
-        instance: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        address: Option<SystemAddress>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        requests: Vec<ReadRequest>,
-    },
-    Receives {
-        port: PortName,
-        system: TypeName,
-        instance: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        address: Option<SystemAddress>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        requests: Vec<ReceiveRequest>,
-    },
-    Delivers {
-        port: PortName,
-        system: TypeName,
-        instance: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        address: Option<SystemAddress>,
-        #[serde(default, skip_serializing_if = "Acks::is_system")]
-        acks: Acks,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        requests: Vec<DeliverRequest>,
-    },
-}
-
-impl From<PortRowWire> for ExternalPortInfo {
-    fn from(wire: PortRowWire) -> Self {
-        let (port, system, instance, address, relation) = match wire {
-            PortRowWire::Asks {
-                port,
-                system,
-                instance,
-                address,
-                acks,
-                requests,
-            } => (
-                port,
-                system,
-                instance,
-                address,
-                PortRelationInfo::Asks { acks, requests },
-            ),
-            PortRowWire::Reads {
-                port,
-                system,
-                instance,
-                address,
-                requests,
-            } => (
-                port,
-                system,
-                instance,
-                address,
-                PortRelationInfo::Reads { requests },
-            ),
-            PortRowWire::Receives {
-                port,
-                system,
-                instance,
-                address,
-                requests,
-            } => (
-                port,
-                system,
-                instance,
-                address,
-                PortRelationInfo::Receives { requests },
-            ),
-            PortRowWire::Delivers {
-                port,
-                system,
-                instance,
-                address,
-                acks,
-                requests,
-            } => (
-                port,
-                system,
-                instance,
-                address,
-                PortRelationInfo::Delivers { acks, requests },
-            ),
-        };
-        Self {
-            port,
-            system,
-            instance,
-            address,
-            relation,
-        }
-    }
-}
-
-impl From<ExternalPortInfo> for PortRowWire {
-    fn from(row: ExternalPortInfo) -> Self {
-        let ExternalPortInfo {
-            port,
-            system,
-            instance,
-            address,
-            relation,
-        } = row;
-        match relation {
-            PortRelationInfo::Asks { acks, requests } => Self::Asks {
-                port,
-                system,
-                instance,
-                address,
-                acks,
-                requests,
-            },
-            PortRelationInfo::Reads { requests } => Self::Reads {
-                port,
-                system,
-                instance,
-                address,
-                requests,
-            },
-            PortRelationInfo::Receives { requests } => Self::Receives {
-                port,
-                system,
-                instance,
-                address,
-                requests,
-            },
-            PortRelationInfo::Delivers { acks, requests } => Self::Delivers {
-                port,
-                system,
-                instance,
-                address,
-                acks,
-                requests,
-            },
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeliverRequestWire {
-    #[serde(rename = "type")]
-    effect_type: EffectType,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    method: Option<MethodName>,
-    guarantee: RequestGuarantee,
-    outcome: RecordedReplyOutcome,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum RecordedReplyOutcome {
-    RecordedReply,
-}
-
-impl From<DeliverRequestWire> for DeliverRequest {
-    fn from(wire: DeliverRequestWire) -> Self {
-        Self {
-            effect_type: wire.effect_type,
-            method: wire.method,
-            guarantee: wire.guarantee,
-        }
-    }
-}
-
-impl From<DeliverRequest> for DeliverRequestWire {
-    fn from(request: DeliverRequest) -> Self {
-        Self {
-            effect_type: request.effect_type,
-            method: request.method,
-            guarantee: request.guarantee,
-            outcome: RecordedReplyOutcome::RecordedReply,
-        }
-    }
 }
